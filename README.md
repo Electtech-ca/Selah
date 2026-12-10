@@ -61,3 +61,19 @@ YouTube appears in Meditation, reviewed library videos (including book-style pla
 Browse `/#authors` for published contributions by author. Add individual resources to `/#plan` to build a book-style reading plan with chapters and saved progress. `/#goals` tracks the daily Bible reading streak and quiet-time goals in the browser.
 
 The prayer sound mixer appears in Meditation and the Prayer Room. It includes soft rain, ocean waves, and a soft instrumental. Users can layer library prayer audio or a recording from their device with separate volume and repeat controls. A file chosen for the mixer stays in that browser tab. The included sample library has no praying-in-tongues recording.
+
+## Church Office
+
+Open `/#office` and sign in with the Admin Studio owner password (or `SELAH_ADMIN_KEY`). The Today screen offers one-tap shortcuts for the most common jobs.
+
+- **Groups.** Choir, Youth Group, Elders, Women's Fellowship, Ministers, New Converts and Workers in Training are created on first start. Add, rename or remove groups, add people, and mark group leaders.
+- **Meetings and planning.** Schedule a meeting once or on a repeating pattern (weekly, every two weeks or monthly). Each meeting has a plan or agenda, a to-do list with owners, cancel and restore, and calendar export.
+- **Invitations.** Everyone in a group is invited automatically. Each member has a private personal link (`/#me/<link>`) where they can answer yes, maybe or no and add the meeting to their calendar. The office can send a ready-made invitation by WhatsApp, text message, email or copy and paste. A personal link can be replaced if it is shared by mistake.
+- **Taking a break.** From their personal link, a member can block invitations to themselves for one week, two weeks, one month, three months or until a chosen date, with an optional note for leaders. During the break they are not invited, cannot be sent an invite, and their phone and email are hidden from meeting lists. The break ends by itself, or the member can end it early.
+- **Attendance.** Tick who came (or press Everyone present), add the number of visitors, and keep meeting notes or minutes.
+- **Members.** A simple directory with status (member, visitor, new convert), groups, birthday and private notes, plus archiving and a spreadsheet download.
+- **Announcements.** Post to everyone (shown on the public `/#announcements` page and under the bell) or to one group (shown only on those members' personal pages). Announcements can be pinned and given an end date.
+- **Service records.** Record each service with attendance for men, women and children, first-timers, souls saved, offering, tithes and other giving.
+- **Reports.** Choose this month, last month, this quarter, this year or your own dates to see group meeting attendance, membership, service totals and giving, members who missed their group's last three meetings, and birthdays. Print the report or download it as a spreadsheet (CSV).
+
+All church office data is stored in the same SQLite database, and every change appears in the Admin Studio activity log. Personal links work like a shared secret: anyone with the link can see that member's invitations, so share them privately.
