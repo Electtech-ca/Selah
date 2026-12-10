@@ -6,6 +6,8 @@ import re
 import secrets
 import threading
 import time
+
+import db
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -35,7 +37,9 @@ def setup(connection):
             kind TEXT, target TEXT, hidden INTEGER NOT NULL, PRIMARY KEY(kind,target)
         );
     """)
-    existing = {column[1] for column in connection.execute("PRAGMA table_info(submissions)")}
+    if "actor" not in db.columns(connection, "studio_audit"):
+        connection.execute("ALTER TABLE studio_audit ADD COLUMN actor TEXT DEFAULT ''")
+    existing = db.columns(connection, "submissions")
     for column, definition in (
         ("image", "TEXT DEFAULT ''"), ("time", "TEXT DEFAULT ''"), ("sample", "INTEGER DEFAULT 0"),
         ("youtube_id", "TEXT NOT NULL DEFAULT ''"), ("media_key", "TEXT DEFAULT ''"), ("revision", "INTEGER NOT NULL DEFAULT 0"),
@@ -59,9 +63,13 @@ def setup(connection):
                   mime, item["image"], item["time"], f"2000-01-01T00:00:{59-index:02d}+00:00"))
 
 
+CURRENT = threading.local()  # who is signed in for the request this thread is handling
+
+
 def audit(connection, action, subject):
-    connection.execute("INSERT INTO studio_audit(at,action,subject) VALUES (?,?,?)",
-                       (datetime.now(timezone.utc).isoformat(), action, subject))
+    who = getattr(CURRENT, "identity", None)
+    connection.execute("INSERT INTO studio_audit(at,action,subject,actor) VALUES (?,?,?,?)",
+                       (datetime.now(timezone.utc).isoformat(), action, subject, who["name"] if who else ""))
 
 
 def hash_password(password, salt):
@@ -80,6 +88,7 @@ def authentication(connection, data, ip, clean):
         if count >= 12:
             return {"error": "Too many sign-in attempts. Try again in five minutes."}, 429
         ATTEMPTS[ip] = (stamp, count+1)
+    email = data.get("email", "")
     if mode == "setup":
         code = clean(data, "code", 128)
         if not SETUP_TOKEN or not hmac.compare_digest(code.encode(), SETUP_TOKEN.encode()):
@@ -92,25 +101,55 @@ def authentication(connection, data, ip, clean):
         if not inserted.rowcount:
             return {"error": "Owner setup is already complete. Sign in with your password."}, 409
         audit(connection, "Owner account configured", "Admin Studio")
+    elif isinstance(email, str) and email.strip():
+        import staff
+        person = staff.sign_in(connection, email, password)
+        if not person:
+            return {"error": "That email and password don't match. Check them, or ask your admin for a new invitation link."}, 403
+        with LOCK:
+            ATTEMPTS.pop(ip, None)
+        return {"token": start_session(person), "user": person}, 200
     else:
         owner = connection.execute("SELECT salt,verifier FROM studio_owner WHERE id=1").fetchone()
         valid = owner and hmac.compare_digest(hash_password(password, owner["salt"]), owner["verifier"])
         if not valid and not (ADMIN_KEY and hmac.compare_digest(ADMIN_KEY.encode(), password.encode())):
-            return {"error": "Admin password is incorrect."}, 403
-    token = secrets.token_urlsafe(32)
+            return {"error": "The password is incorrect."}, 403
     with LOCK:
-        for key in [key for key, expires in SESSIONS.items() if expires < instant]:
-            SESSIONS.pop(key, None)
-        SESSIONS[token] = instant + 8*3600
         ATTEMPTS.pop(ip, None)
-    return {"token": token}, 200
+    return {"token": start_session(OWNER), "user": OWNER}, 200
 
 
-def authorized(header):
-    if not header.startswith("Bearer "):
-        return False
+OWNER = {"id": "owner", "name": "Owner", "email": "", "role": "owner", "groups": []}
+
+
+def start_session(person):
+    token = secrets.token_urlsafe(32)
+    instant = time.monotonic()
     with LOCK:
-        return SESSIONS.get(header[7:], 0) > time.monotonic()
+        for key in [key for key, (expires, _) in SESSIONS.items() if expires < instant]:
+            SESSIONS.pop(key, None)
+        SESSIONS[token] = (instant + 8*3600, dict(person))
+    return token
+
+
+def identity(header):
+    """The signed-in person for an Authorization header, or None."""
+    if not header.startswith("Bearer "):
+        return None
+    with LOCK:
+        expires, person = SESSIONS.get(header[7:], (0, None))
+    return person if expires > time.monotonic() else None
+
+
+def end_sessions(user_id):
+    with LOCK:
+        for key in [key for key, (_, person) in SESSIONS.items() if person["id"] == user_id]:
+            SESSIONS.pop(key, None)
+
+
+def authorized(header, roles=("owner", "admin")):
+    person = identity(header)
+    return bool(person) and person["role"] in roles
 
 
 def logout(header):
@@ -137,7 +176,7 @@ def view(connection, data):
     if not isinstance(route, str) or route not in VIEW_ROUTES:
         raise ValueError("Unknown page.")
     connection.execute("""INSERT INTO studio_views VALUES (?,?,1)
-        ON CONFLICT(day,route) DO UPDATE SET total=total+1""",
+        ON CONFLICT(day,route) DO UPDATE SET total=studio_views.total+1""",
         (datetime.now(timezone.utc).date().isoformat(), route))
 
 
@@ -157,7 +196,7 @@ def dashboard(connection):
         "pages": [dict(row) for row in connection.execute(
             "SELECT route,sum(total) AS total FROM studio_views WHERE day>=? GROUP BY route ORDER BY total DESC LIMIT 8", (dates[0],))],
         "performance": performance,
-        "audit": [dict(row) for row in connection.execute("SELECT at,action,subject FROM studio_audit ORDER BY id DESC LIMIT 20")],
+        "audit": [dict(row) for row in connection.execute("SELECT at,action,subject,actor FROM studio_audit ORDER BY id DESC LIMIT 20")],
     }
 
 
@@ -190,7 +229,7 @@ def archive_contact(connection, data, clean):
     contact = connection.execute("SELECT name FROM studio_contacts WHERE id=?", (identifier,)).fetchone()
     if not contact or type(data.get("hidden")) is not bool:
         raise ValueError("Choose an available contact.")
-    connection.execute("UPDATE studio_contacts SET archived=? WHERE id=?", (data["hidden"],identifier))
+    connection.execute("UPDATE studio_contacts SET archived=? WHERE id=?", (int(data["hidden"]),identifier))
     audit(connection, "Archived contact" if data["hidden"] else "Restored contact",contact["name"])
     return {"ok": True}
 
@@ -237,7 +276,7 @@ def moderate(connection, data, clean):
     if not target:
         raise ValueError("This community item is unavailable.")
     connection.execute("INSERT INTO studio_moderation VALUES (?,?,?) ON CONFLICT(kind,target) DO UPDATE SET hidden=excluded.hidden",
-                       (kind,identifier,data["hidden"]))
+                       (kind,identifier,int(data["hidden"])))
     audit(connection,("Hid " if data["hidden"] else "Restored ")+kind,target[name])
     return {"ok": True}
 

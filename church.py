@@ -167,7 +167,7 @@ def roster(connection, meeting):
         FROM church_memberships s JOIN church_members m ON m.id=s.member_id AND m.archived=0
         LEFT JOIN church_rsvp r ON r.meeting_id=? AND r.member_id=m.id
         LEFT JOIN church_attendance a ON a.meeting_id=? AND a.member_id=m.id
-        WHERE s.group_id=? ORDER BY s.leader DESC, m.name COLLATE NOCASE
+        WHERE s.group_id=? ORDER BY s.leader DESC, lower(m.name)
     """, (meeting["id"], meeting["id"], meeting["group_id"])).fetchall()
     people = []
     for row in rows:
@@ -200,7 +200,7 @@ def state(connection):
     for row in connection.execute("SELECT group_id,member_id,leader FROM church_memberships"):
         memberships.setdefault(row["member_id"], []).append({"id": row["group_id"], "leader": bool(row["leader"])})
     members = [member_view(row, memberships) for row in
-               connection.execute("SELECT * FROM church_members ORDER BY archived, name COLLATE NOCASE")]
+               connection.execute("SELECT * FROM church_members ORDER BY archived, lower(name)")]
     groups = [dict(row) for row in connection.execute("""
         SELECT g.id,g.name,g.description,
           (SELECT count(*) FROM church_memberships s JOIN church_members m ON m.id=s.member_id AND m.archived=0 WHERE s.group_id=g.id) AS size,
@@ -429,16 +429,18 @@ def save_task(connection, data, clean):
         raise ValueError("Meeting not found.")
     task = data.get("id")
     if data.get("delete") is True:
+        if type(task) is not int:
+            raise ValueError("Task not found.")
         connection.execute("DELETE FROM church_tasks WHERE id=? AND meeting_id=?", (task, mid))
         return {"ok": True}
     if task:
         if type(task) is not int or not connection.execute(
-                "UPDATE church_tasks SET done=? WHERE id=? AND meeting_id=?", (bool(data.get("done")), task, mid)).rowcount:
+                "UPDATE church_tasks SET done=? WHERE id=? AND meeting_id=?", (int(bool(data.get("done"))), task, mid)).rowcount:
             raise ValueError("Task not found.")
         return {"id": task}
-    cursor = connection.execute("INSERT INTO church_tasks(meeting_id,text,owner) VALUES (?,?,?)",
-                                (mid, clean(data, "text", 200), clean(data, "owner", 80, 0)))
-    return {"id": cursor.lastrowid}
+    task = connection.insert("INSERT INTO church_tasks(meeting_id,text,owner) VALUES (?,?,?)",
+                             (mid, clean(data, "text", 200), clean(data, "owner", 80, 0)))
+    return {"id": task}
 
 
 def announcements(connection, everything=False, groups=None):
@@ -535,7 +537,8 @@ def set_pause(connection, member_id, data, clean):
 
 # ---------- reports ----------
 
-def report(connection, start, end):
+def report(connection, start, end, scope=None):
+    """The church report for a date range. With scope (a leader's group ids), only those groups."""
     start_day, end_day = day(start, "start date", False), day(end, "end date", False)
     if end_day < start_day:
         raise ValueError("The end date must be after the start date.")
@@ -543,7 +546,9 @@ def report(connection, start, end):
     hi = f"{(date.fromisoformat(end_day) + timedelta(days=1)).isoformat()}T00:00:00+00:00"
     now = stamp(utcnow())
     groups = []
-    for group in connection.execute("SELECT id,name FROM church_groups WHERE archived=0 ORDER BY sort,name"):
+    for group in connection.execute("SELECT id,name FROM church_groups WHERE archived=0 ORDER BY sort,name").fetchall():
+        if scope is not None and group["id"] not in scope:
+            continue
         rows = connection.execute("""
             SELECT t.id,t.guests,t.expected,t.taken,(SELECT count(*) FROM church_attendance a WHERE a.meeting_id=t.id) AS present
             FROM church_meetings t WHERE t.group_id=? AND t.cancelled=0 AND t.start>=? AND t.start<? AND t.start<=?
@@ -564,11 +569,14 @@ def report(connection, start, end):
             "guests": sum(row["guests"] for row in taken),
         })
     members = connection.execute("SELECT * FROM church_members WHERE archived=0").fetchall()
+    if scope is not None:
+        inside = in_scope(connection, scope)
+        members = [row for row in members if row["id"] in inside]
     status = {name: 0 for name in STATUSES}
     for row in members:
         status[row["status"]] = status.get(row["status"], 0) + 1
     joined = [row for row in members if start_day <= row["joined"] <= end_day]
-    services = [service_view(row) for row in connection.execute(
+    services = [] if scope is not None else [service_view(row) for row in connection.execute(
         "SELECT * FROM church_services WHERE day>=? AND day<=? ORDER BY day", (start_day, end_day))]
     totals = {field: sum(item[field] for item in services) for field in (*COUNTS, *MONEY, "total")}
     totals["average"] = round(totals["total"] / len(services), 1) if services else 0
@@ -588,17 +596,20 @@ def report(connection, start, end):
                        "new_converts": sum(1 for row in joined if row["status"] == "New convert"),
                        "visitors": sum(1 for row in joined if row["status"] == "Visitor"),
                        "on_break": sum(1 for row in members if paused(row))},
-        "services": services, "service_totals": totals, "follow_up": follow_up(connection),
+        "services": services, "service_totals": totals, "follow_up": follow_up(connection, scope),
         "birthdays": sorted(birthdays, key=lambda item: item["day"]),
-        "announcements": connection.execute("SELECT count(*) FROM church_announcements WHERE created>=? AND created<?",
-                                            (lo, hi)).fetchone()[0],
+        "announcements": sum(1 for row in connection.execute(
+            "SELECT group_id FROM church_announcements WHERE created>=? AND created<?", (lo, hi))
+            if scope is None or row["group_id"] in scope),
     }
 
 
-def follow_up(connection):
+def follow_up(connection, scope=None):
     """Members who missed the last three recorded meetings of one of their groups."""
     result = {}
-    for group in connection.execute("SELECT id,name FROM church_groups WHERE archived=0"):
+    for group in connection.execute("SELECT id,name FROM church_groups WHERE archived=0").fetchall():
+        if scope is not None and group["id"] not in scope:
+            continue
         recent = [row["id"] for row in connection.execute("""SELECT id FROM church_meetings WHERE group_id=? AND taken=1
             AND cancelled=0 ORDER BY start DESC LIMIT 3""", (group["id"],))]
         if len(recent) < 3:
@@ -615,6 +626,90 @@ def follow_up(connection):
             entry = result.setdefault(row["id"], {"name": row["name"], "phone": row["phone"], "groups": []})
             entry["groups"].append(group["name"])
     return sorted(result.values(), key=lambda item: item["name"].lower())
+
+
+# ---------- group leaders ----------
+# A group leader sees and runs only their own groups. These checks run before each change they make.
+
+LEADER_ACTIONS = {"member", "member-link", "member-pause", "group-members", "meeting", "meeting-cancel",
+                  "meeting-delete", "attendance", "task", "announcement", "announcement-delete"}
+
+
+def in_scope(connection, scope):
+    """Ids of the active members who belong to at least one of the given groups."""
+    if not scope:
+        return set()
+    marks = ",".join("?" * len(scope))
+    return {row[0] for row in connection.execute(
+        f"SELECT DISTINCT member_id FROM church_memberships WHERE group_id IN ({marks})", tuple(scope))}
+
+
+def scoped_state(connection, scope):
+    """The office as a group leader sees it."""
+    result = state(connection)
+    inside = in_scope(connection, scope)
+    result["groups"] = [group for group in result["groups"] if group["id"] in scope]
+    result["members"] = [member for member in result["members"] if member["id"] in inside and not member["archived"]]
+    result["meetings"] = [meeting for meeting in result["meetings"] if meeting["group_id"] in scope]
+    result["announcements"] = [item for item in result["announcements"] if item["group_id"] in scope]
+    result["services"] = []
+    return result
+
+
+def _meeting_group(connection, mid):
+    row = connection.execute("SELECT group_id FROM church_meetings WHERE id=?", (mid if isinstance(mid, str) else "",)).fetchone()
+    return row["group_id"] if row else None
+
+
+def check_leader(connection, action, data, scope):
+    """Stop a group leader from changing anything outside their groups. May narrow data in place."""
+    denied = PermissionError("Group leaders can only change their own groups. Ask a church admin for help with this.")
+    if action not in LEADER_ACTIONS:
+        raise denied
+    scope = set(scope)
+    if action == "member":
+        mid = data.get("id") or ""
+        current = {row["group_id"]: row["leader"] for row in connection.execute(
+            "SELECT group_id,leader FROM church_memberships WHERE member_id=?", (mid if isinstance(mid, str) else "",))}
+        if mid and not scope & set(current):
+            raise denied
+        chosen, leads = data.get("groups", []), data.get("leads", [])
+        if not isinstance(chosen, list) or not isinstance(leads, list):
+            raise ValueError("Choose the member's groups.")
+        mine = [gid for gid in chosen if gid in scope]
+        if not mine:
+            raise ValueError("Add this person to at least one of your groups.")
+        others = [gid for gid in current if gid not in scope]
+        data["groups"] = mine + others
+        data["leads"] = [gid for gid in leads if gid in scope] + [gid for gid in others if current[gid]]
+    elif action in ("member-link", "member-pause"):
+        if data.get("id" if action == "member-link" else "member") not in in_scope(connection, scope):
+            raise denied
+    elif action == "group-members":
+        if data.get("group") not in scope:
+            raise denied
+    elif action == "meeting":
+        if data.get("group") not in scope or (data.get("id") and _meeting_group(connection, data["id"]) not in scope):
+            raise denied
+    elif action in ("meeting-cancel", "meeting-delete"):
+        if _meeting_group(connection, data.get("id")) not in scope:
+            raise denied
+    elif action in ("attendance", "task"):
+        if _meeting_group(connection, data.get("meeting")) not in scope:
+            raise denied
+    elif action in ("announcement", "announcement-delete"):
+        if action == "announcement" and data.get("group") not in scope:
+            raise ValueError("Choose which of your groups this announcement is for.")
+        aid = data.get("id")
+        if aid:
+            row = connection.execute("SELECT group_id FROM church_announcements WHERE id=?",
+                                     (aid if isinstance(aid, str) else "",)).fetchone()
+            if not row or row["group_id"] not in scope:
+                raise denied
+
+
+def meeting_in_scope(connection, mid, scope):
+    return _meeting_group(connection, mid) in set(scope)
 
 
 # ---------- members ----------

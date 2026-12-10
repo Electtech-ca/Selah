@@ -71,7 +71,7 @@ def identity(value):
 
 
 def rooms(connection):
-    return [dict(row) for row in connection.execute("SELECT * FROM chat_rooms WHERE id NOT IN (SELECT target FROM studio_moderation WHERE kind='group' AND hidden=1) ORDER BY created, rowid")]
+    return [dict(row) for row in connection.execute("SELECT * FROM chat_rooms WHERE id NOT IN (SELECT target FROM studio_moderation WHERE kind='group' AND hidden=1) ORDER BY created, id")]
 
 
 def create_room(connection, data, clean, now):
@@ -89,8 +89,8 @@ def posts(connection, room, actor, before):
     rows = connection.execute("""
         SELECT p.id,p.author,p.body,p.created,p.reply_to,p.sticker,p.track,p.filename,p.mime,
                p.actor,r.author AS reply_author,substr(r.body,1,140) AS reply_body
-        FROM chat_posts p LEFT JOIN chat_posts r ON r.id=p.reply_to AND r.room=p.room AND r.id NOT IN (SELECT target FROM studio_moderation WHERE kind='message' AND hidden=1)
-        WHERE p.room=? AND p.id<? AND p.id NOT IN (SELECT target FROM studio_moderation WHERE kind='message' AND hidden=1) ORDER BY p.id DESC LIMIT 51
+        FROM chat_posts p LEFT JOIN chat_posts r ON r.id=p.reply_to AND r.room=p.room AND CAST(r.id AS TEXT) NOT IN (SELECT target FROM studio_moderation WHERE kind='message' AND hidden=1)
+        WHERE p.room=? AND p.id<? AND CAST(p.id AS TEXT) NOT IN (SELECT target FROM studio_moderation WHERE kind='message' AND hidden=1) ORDER BY p.id DESC LIMIT 51
     """, (room, before)).fetchall()
     visible = rows[:50]
     results = {}
@@ -103,14 +103,14 @@ def posts(connection, room, actor, before):
     if results:
         marks = ",".join("?" for _ in results)
         for reaction in connection.execute(
-            f"SELECT post,emoji,count(*) AS count,max(actor=?) AS mine FROM chat_reactions WHERE post IN ({marks}) GROUP BY post,emoji",
+            f"SELECT post,emoji,count(*) AS count,max(CASE WHEN actor=? THEN 1 ELSE 0 END) AS mine FROM chat_reactions WHERE post IN ({marks}) GROUP BY post,emoji",
             (actor, *results),
         ):
             results[reaction["post"]]["reactions"].append({
                 "emoji": reaction["emoji"], "count": reaction["count"], "mine": bool(reaction["mine"]),
             })
     removed = [row[0] for row in connection.execute("""
-        SELECT p.id FROM studio_moderation m JOIN chat_posts p ON p.id=m.target
+        SELECT p.id FROM studio_moderation m JOIN chat_posts p ON CAST(p.id AS TEXT)=m.target
         WHERE m.kind='message' AND m.hidden=1 AND p.room=?
     """,(room,))]
     return {"posts": list(results.values()), "older": len(rows) > len(visible), "removed": removed}
@@ -191,7 +191,7 @@ def react(connection, room, actor, data):
     else:
         connection.execute("DELETE FROM chat_reactions WHERE post=? AND actor=? AND emoji=?", (post, actor, emoji))
     reactions = connection.execute(
-        "SELECT emoji,count(*) AS count,max(actor=?) AS mine FROM chat_reactions WHERE post=? GROUP BY emoji",
+        "SELECT emoji,count(*) AS count,max(CASE WHEN actor=? THEN 1 ELSE 0 END) AS mine FROM chat_reactions WHERE post=? GROUP BY emoji",
         (actor, post),
     )
     return {"reactions": [

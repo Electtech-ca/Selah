@@ -35,8 +35,8 @@ const put=(name,value)=>localStorage.setItem('selah-'+name,JSON.stringify(value)
 const $=s=>document.querySelector(s);
 const main=$('#main'), dialog=$('#dialog');
 const themes=['Faith','Prayer','Spiritual Growth','Hope','Worship','Family','Bible Study','Testimony'];
-const nav=[['EXPLORE',[['home','Discover','home'],['library','Library','compass'],['authors','Authors','users'],['bible','Bible','book']]],['GROW',[['prayer','Prayer Room','heart'],['meditation','Meditation','leaf'],['groups','Study Groups','users'],['chat','Group Chat','chat'],['schedule','Schedule','calendar']]],['PERSONAL',[['goals','Daily Goals','sparkle'],['plan','My Reading Plan','book'],['saved','Saved Resources','bookmark'],['submit','My Submissions','upload'],['admin','Admin Studio','compass']]]];
-const churchNav=()=>['CHURCH',[['announcements','Announcements','bell'],...(local('member-key','')?[['me','My Invitations','calendar']]:[]),['office','Church Office','users']]];
+const nav=[['EXPLORE',[['home','Discover','home'],['library','Library','compass'],['authors','Authors','users'],['bible','Bible','book']]],['GROW',[['prayer','Prayer Room','heart'],['meditation','Meditation','leaf'],['groups','Study Groups','users'],['chat','Group Chat','chat'],['schedule','Schedule','calendar']]],['PERSONAL',[['goals','Daily Goals','sparkle'],['plan','My Reading Plan','book'],['saved','Saved Resources','bookmark'],['submit','My Submissions','upload']]]];
+const churchNav=()=>['CHURCH',[['announcements','Announcements','bell'],...(local('member-key','')?[['me','My Invitations','calendar']]:[]),['office','Admin Portal','compass']]];
 const quick=[['bible','Read the Bible','Scripture at your pace','book',''],['prayer','Prayer Room','Pray with others','heart','rose'],['meditation','Meditate','Take a quiet moment','leaf','green'],['groups','Study Groups','Connect & grow','users','gold']];
 const formats={Article:'book',Audio:'audio',Video:'video'};
 let library=[], saved=new Set(local('saved',[])), profile=local('name',''), selected='All', query='', age='', currentRoute='', biblePromise, interval, counter, speech, activeExercise=false;
@@ -64,7 +64,7 @@ async function request(url,{data,key}={}){
  return result;
 }
 function side(){
- $('#side').innerHTML=`<a class="logo" href="#home">${icon('logo','brand-icon')}<span><strong>Selah</strong><small>FAITH & COMMUNITY</small></span></a>${[nav[0],churchNav(),...nav.slice(1)].map(([label,links])=>`<nav class="nav-group" aria-label="${label}"><label>${label}</label>${links.map(([id,name,glyph])=>`<a ${currentRoute===id?'class="selected" aria-current="page"':''} href="#${id}">${icon(glyph)}${name}</a>`).join('')}</nav>`).join('')}<div class="side-foot"><button class="profile" data-act="profile"><span class="avatar">${esc(profile.slice(0,1).toUpperCase()||'G')}</span><span><b>${esc(profile||'Guest Explorer')}</b><small>My preferences</small></span>${icon('down')}</button></div>`;
+ $('#side').innerHTML=`<a class="logo" href="#home">${icon('logo','brand-icon')}<span><strong>Selah</strong><small>FAITH & COMMUNITY</small></span></a>${[nav[0],churchNav(),...nav.slice(1)].map(([label,links])=>`<nav class="nav-group" aria-label="${label}"><label>${label}</label>${links.map(([id,name,glyph])=>`<a ${(currentRoute===id||id==='office'&&['admin','team'].includes(currentRoute))?'class="selected" aria-current="page"':''} href="#${id}">${icon(glyph)}${name}</a>`).join('')}</nav>`).join('')}<div class="side-foot"><button class="profile" data-act="profile"><span class="avatar">${esc(profile.slice(0,1).toUpperCase()||'G')}</span><span><b>${esc(profile||'Guest Explorer')}</b><small>My preferences</small></span>${icon('down')}</button></div>`;
 }
 function renderHeader(){
  $('#top').innerHTML=`<button class="icon-btn mobile-menu" data-act="menu" aria-label="Toggle navigation">${icon('menu')}</button><form class="search" role="search">${icon('search')}<input aria-label="Search library" placeholder="Search teachings, scripture, and more…" value="${esc(query)}"><kbd>/</kbd></form><div class="top-actions"><button class="icon-btn" data-act="notifications" aria-label="Updates">${icon('bell')}</button>${btn('Contribute','submit','primary','upload')}</div>`;
@@ -397,6 +397,8 @@ function render(){
  else if(route==='office')renderOffice(a,b);
  else if(route==='announcements')publicAnnouncements();
  else if(route==='me')memberPage(a);
+ else if(route==='team')renderTeam();
+ else if(route==='join')renderJoin(a);
  else if(route==='admin'){if(a==='setup')studioSetup(b);else renderStudio(a)}
  else main.innerHTML=title('Page unavailable','You can return to Discover to continue exploring.')+btn('Discover','home');
 }
@@ -406,6 +408,7 @@ document.addEventListener('click',async e=>{
  const [command,id,detail,tag]=button.dataset.act.split('/');
  if(command.startsWith('studio-')){studioAction(command,id,detail,tag,button);return}
  if(command.startsWith('church-')){churchAction(command,id,detail,tag,button);return}
+ if(command.startsWith('portal-')){portalAction(command,id,detail,tag,button);return}
  if(command==='author-format'){
   authorFormat=id;authorShelf(location.hash.slice(1).split('/')[1]);
   main.querySelector(`[data-act="author-format/${id}"]`)?.focus();
@@ -463,7 +466,7 @@ document.addEventListener('click',async e=>{
 });
 document.addEventListener('keydown',e=>{if(e.key==='/'&&!dialog.open&&!e.ctrlKey&&!e.metaKey&&!e.target.matches('input,textarea,select,[contenteditable]')){e.preventDefault();$('.search input').focus()}if(e.key==='Escape')document.body.classList.remove('menu')});
 function recordPageOpen(){
- if(['admin','review','office','me'].includes(currentRoute))return;
+ if(['admin','review','office','me','team','join'].includes(currentRoute))return;
  fetch('/api/view',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({route:currentRoute}),keepalive:true}).catch(()=>{});
 }
 window.addEventListener('hashchange',()=>{if(dialog.open)dialog.close();render();recordPageOpen();main.focus({preventScroll:true})});

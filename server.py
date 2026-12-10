@@ -7,7 +7,6 @@ import mimetypes
 import os
 import re
 import secrets
-import sqlite3
 import time
 from datetime import datetime, timezone
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -16,11 +15,13 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 import chat
 import church
+import db as database
+import staff
 import studio
 from narration import VOICES, render_narration
 
 ROOT = Path(__file__).resolve().parent
-DATA = Path(os.environ.get("SELAH_DATA", ROOT / "data"))
+DATA = database.DATA
 DATA.mkdir(parents=True, exist_ok=True)
 KEY = os.environ.get("SELAH_REVIEW_KEY", "")
 MAX_FILE = 20 * 1024 * 1024
@@ -28,9 +29,7 @@ THEMES = {"Faith", "Prayer", "Spiritual Growth", "Hope", "Worship", "Family", "B
 MEDIA = {"Audio": {"audio/mpeg", "audio/wav", "audio/ogg", "audio/mp4"}, "Video": {"video/mp4", "video/webm"}}
 
 def db():
-    connection = sqlite3.connect(DATA / "selah.sqlite")
-    connection.row_factory = sqlite3.Row
-    return connection
+    return database.connect()
 
 with db() as connection:
     connection.executescript("""
@@ -44,6 +43,7 @@ with db() as connection:
     chat.setup(connection)
     studio.setup(connection)
     church.setup(connection)
+    staff.setup(connection)
 
 def now():
     return datetime.now(timezone.utc).isoformat()
@@ -99,7 +99,14 @@ class Handler(SimpleHTTPRequestHandler):
             return self.chat_file(int(match[1]), head=True)
         return super().do_HEAD()
 
+    def signed_in(self):
+        """Who is signed in to the Admin Portal for this request (also recorded for the audit log)."""
+        person = studio.identity(self.headers.get("Authorization", ""))
+        studio.CURRENT.identity = person
+        return person
+
     def do_GET(self):
+        self.signed_in()
         url = urlsplit(self.path)
         path = url.path
         match = re.fullmatch(r"/chat-file/([1-9][0-9]{0,17})", path)
@@ -135,7 +142,7 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.reply(dict(row) if row else {"error": "Submission not found."}, 200 if row else 404)
                 if not discussion_visible(connection,target):
                     return self.reply({"error": "Discussion unavailable."},404)
-                rows = connection.execute("SELECT author,body,created FROM messages WHERE target=? AND id NOT IN (SELECT target FROM studio_moderation WHERE kind='discussion' AND hidden=1) ORDER BY id DESC LIMIT 100", (target,))
+                rows = connection.execute("SELECT author,body,created FROM messages WHERE target=? AND CAST(id AS TEXT) NOT IN (SELECT target FROM studio_moderation WHERE kind='discussion' AND hidden=1) ORDER BY id DESC LIMIT 100", (target,))
                 return self.reply([dict(row) for row in reversed(list(rows))])
         self.reply({"error": "Not found."}, 404)
 
@@ -194,7 +201,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def chat_file(self, post, head=False):
         with db() as connection:
-            row = connection.execute("SELECT filename,mime,content FROM chat_posts WHERE id=? AND content IS NOT NULL                 AND id NOT IN (SELECT target FROM studio_moderation WHERE kind='message' AND hidden=1)                 AND room NOT IN (SELECT target FROM studio_moderation WHERE kind='group' AND hidden=1)", (post,)).fetchone()
+            row = connection.execute("SELECT filename,mime,content FROM chat_posts WHERE id=? AND content IS NOT NULL                 AND CAST(id AS TEXT) NOT IN (SELECT target FROM studio_moderation WHERE kind='message' AND hidden=1)                 AND room NOT IN (SELECT target FROM studio_moderation WHERE kind='group' AND hidden=1)", (post,)).fetchone()
         if not row:
             return self.send_error(404)
         viewable = row["mime"].startswith(("audio/", "video/", "image/"))
@@ -233,6 +240,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.reply(result, 201)
 
     def do_POST(self):
+        self.signed_in()
         path = urlsplit(self.path).path
         try:
             length = int(self.headers.get("Content-Length", "0"))
@@ -241,10 +249,10 @@ class Handler(SimpleHTTPRequestHandler):
             if path.startswith("/api/studio/") and path not in {"/api/studio/session","/api/studio/content"} and length > 32768:
                 return self.reply({"error": "Admin request is too large."}, 413)
             if path == "/api/studio/content" and not self.studio_authorized():
-                return self.reply({"error": "Sign in to Admin Studio."}, 403)
+                return self.studio_denied()
             if path.startswith("/api/church/") and length > 65536:
                 return self.reply({"error": "Request is too large."}, 413)
-            if path in {"/api/narrate","/api/view","/api/studio/session"} and length > 4096:
+            if path in {"/api/narrate","/api/view","/api/studio/session","/api/studio/join"} and length > 4096:
                 return self.reply({"error": "Request is too long."}, 413)
             if self.headers.get_content_type() != "application/json":
                 return self.reply({"error": "Expected JSON."}, 415)
@@ -370,12 +378,26 @@ class Handler(SimpleHTTPRequestHandler):
         connection.execute("INSERT INTO submissions(id,title,author,kind,theme,scripture,body,mime,youtube_id,status,created) VALUES (?,?,?,?,?,?,?,?,?,?,?)", (identifier,*fields,mime,youtube_id,"pending",now()))
         return {"id": identifier, "status": "pending"}
 
+    def studio_denied(self):
+        if self.signed_in():
+            return self.reply({"error": "This part of the Admin Portal is for church admins. Ask the owner if you need it."},403)
+        return self.reply({"error": "Sign in to the Admin Portal."},401)
+
     def studio_authorized(self):
         return studio.authorized(self.headers.get("Authorization",""))
 
     def studio_get(self,path):
+        if path == "/api/studio/me":
+            person = self.signed_in()
+            return self.reply(person) if person else self.reply({"error": "Sign in to the Admin Portal."},401)
+        if path.startswith("/api/studio/join/"):
+            with db() as connection:
+                row = staff.invitation(connection, path.removeprefix("/api/studio/join/"))
+                if not row:
+                    return self.reply({"error": "This invitation link has expired or was already used. Ask your admin for a new one."},404)
+                return self.reply({"name": row["name"], "email": row["email"], "role": row["role"]})
         if not self.studio_authorized():
-            return self.reply({"error": "Sign in to Admin Studio."},403)
+            return self.studio_denied()
         if path.startswith("/api/studio/media/"):
             return self.media(path.rsplit("/",1)[-1],True)
         with db() as connection:
@@ -387,6 +409,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.reply(studio.contacts(connection))
             if path == "/api/studio/community":
                 return self.reply(studio.community(connection))
+            if path == "/api/studio/team":
+                return self.reply(staff.team(connection))
         return self.reply({"error": "Admin page not found."},404)
 
     def studio_post(self,path,data):
@@ -395,11 +419,27 @@ class Handler(SimpleHTTPRequestHandler):
                 result,status = studio.authentication(connection,data,self.client_address[0],clean)
                 connection.commit()
                 return self.reply(result,status)
-            if not self.studio_authorized():
-                return self.reply({"error": "Sign in to Admin Studio."},403)
-            if path == "/api/studio/logout":
+            if path == "/api/studio/join":
+                try:
+                    person = staff.join(connection,data,clean)
+                except PermissionError as error:
+                    return self.reply({"error": str(error)},403)
+                studio.CURRENT.identity = person
+                studio.audit(connection,"Joined the team",person["name"])
+                return self.reply({"token": studio.start_session(person), "user": person},201)
+            if path == "/api/studio/logout" and self.signed_in():
                 studio.logout(self.headers.get("Authorization",""))
-                result = {"ok":True}
+                return self.reply({"ok":True},201)
+            if not self.studio_authorized():
+                return self.studio_denied()
+            if path == "/api/studio/team":
+                result = staff.save(connection,data,clean,studio.audit)
+                studio.end_sessions(result["id"])
+            elif path == "/api/studio/team-invite":
+                result = staff.invite(connection,data,studio.audit)
+            elif path == "/api/studio/team-active":
+                result = staff.set_active(connection,data,studio.audit)
+                studio.end_sessions(data["id"])
             elif path == "/api/studio/content":
                 result = self.save_content(connection,data)
             elif path == "/api/studio/archive":
@@ -494,6 +534,11 @@ class Handler(SimpleHTTPRequestHandler):
         studio.audit(connection,"Archived resource" if data["hidden"] else "Restored resource",item["title"])
         return {"ok":True}
 
+    def office_person(self):
+        """The signed-in owner, admin or group leader, for Church Office requests."""
+        person = self.signed_in()
+        return person if person and person["role"] in ("owner", "admin", "leader") else None
+
     def church_member(self, connection):
         return church.member_by_key(connection, self.headers.get("X-Member-Key", ""))
 
@@ -516,17 +561,21 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.reply(church.member_home(connection, member))
             if not path.startswith("/api/church/admin/"):
                 return self.reply({"error": "Not found."}, 404)
-            if not self.studio_authorized():
-                return self.reply({"error": "Sign in to the Church Office."}, 403)
+            person = self.office_person()
+            if not person:
+                return self.reply({"error": "Sign in to the Admin Portal."}, 401)
+            scope = person["groups"] if person["role"] == "leader" else None
             if path == "/api/church/admin/state":
-                return self.reply(church.state(connection))
+                return self.reply(church.state(connection) if scope is None else church.scoped_state(connection, scope))
             if path == "/api/church/admin/report":
                 try:
-                    return self.reply(church.report(connection, query.get("from", [""])[0], query.get("to", [""])[0]))
+                    return self.reply(church.report(connection, query.get("from", [""])[0], query.get("to", [""])[0], scope))
                 except ValueError as error:
                     return self.reply({"error": str(error)}, 400)
             match = re.fullmatch(r"/api/church/admin/meeting/([a-z0-9-]{1,40})", path)
             if match:
+                if scope is not None and not church.meeting_in_scope(connection, match[1], scope):
+                    return self.reply({"error": "This meeting belongs to another group."}, 403)
                 try:
                     return self.reply(church.meeting_detail(connection, match[1]))
                 except LookupError as error:
@@ -544,8 +593,9 @@ class Handler(SimpleHTTPRequestHandler):
                 if path == "/api/church/me/pause":
                     return self.reply(church.set_pause(connection, member["id"], data, clean))
                 return self.reply({"error": "Not found."}, 404)
-            if not self.studio_authorized():
-                return self.reply({"error": "Sign in to the Church Office."}, 403)
+            person = self.office_person()
+            if not person:
+                return self.reply({"error": "Sign in to the Admin Portal."}, 401)
             audit = studio.audit
             actions = {
                 "member": lambda: church.save_member(connection, data, clean, now, audit),
@@ -568,6 +618,11 @@ class Handler(SimpleHTTPRequestHandler):
             handler = actions.get(path.removeprefix("/api/church/admin/")) if path.startswith("/api/church/admin/") else None
             if not handler:
                 return self.reply({"error": "Not found."}, 404)
+            if person["role"] == "leader":
+                try:
+                    church.check_leader(connection, path.removeprefix("/api/church/admin/"), data, person["groups"])
+                except PermissionError as error:
+                    return self.reply({"error": str(error)}, 403)
             return self.reply(handler(), 201)
 
 
