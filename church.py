@@ -149,7 +149,9 @@ def identifier(data, field="id", optional=False):
 def paused(member, at=None):
     """True when the member has blocked invitations at the given moment."""
     until = member["paused_until"]
-    return bool(until) and (at or stamp(utcnow())) < until
+    at = at or stamp(utcnow())
+    # A break only affects what is still to come: meetings already past keep their invitations.
+    return bool(until) and stamp(utcnow() - timedelta(hours=3)) <= at < until
 
 
 def group_exists(connection, gid):
