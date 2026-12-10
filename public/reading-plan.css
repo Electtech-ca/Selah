@@ -1,0 +1,55 @@
+.author-link{color:var(--accent);text-decoration:underline;text-underline-offset:3px;text-decoration-color:#a77abd}
+.author-link:hover{color:#f5ddff;text-decoration-color:currentColor}
+.author-search{max-width:390px;margin:0 0 16px}
+.author-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,235px),1fr));gap:12px}
+.author-tile{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px}
+.author-tile:hover{border-color:#875f9e}
+.author-monogram{display:grid;place-items:center;width:37px;height:37px;border-radius:50%;background:#4b335c;color:#eed2fb;font:600 20px var(--serif)}
+.author-tile strong,.author-tile small{display:block;overflow-wrap:anywhere}
+.author-tile small,.author-count{color:var(--muted)}
+.author-tile .icon{width:14px;color:var(--accent)}
+.author-tile small{margin-top:3px;font-size:11px}
+.author-count{margin-left:3px}
+.card-author{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:7px;padding:8px 12px;border-top:1px solid var(--border);font-size:12px}
+.plan-add[aria-pressed=true]{background:#453151;border-color:#79558c;color:#f4defd}
+.card-author .plan-add{padding:5px 7px;font-size:11px}
+.card-author .plan-add .icon{width:13px;height:13px}
+.reader-plan-cover{display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:15px;margin-bottom:16px;border:1px solid #674c72;border-radius:12px;padding:24px;background:linear-gradient(90deg,#281d33f5,#2f2137d9 55%,#21172a75),url('/hero.webp') center/cover}
+.reader-plan-cover h1,.book-heading h1{font:600 clamp(33px,5vw,55px)/1.13 var(--serif);letter-spacing:-.046em;margin:8px 0;overflow-wrap:anywhere}
+.reader-plan-cover p{color:#ebdced;line-height:1.5}
+.reader-plan-cover .eyebrow .icon{width:14px}
+.plan-contents{display:grid;gap:12px;max-width:950px}
+.plan-contents h2{margin:0}
+.plan-contents progress{width:100%;height:7px;border:0;border-radius:7px;accent-color:#cda8ee;overflow:hidden}
+.plan-contents progress::-webkit-progress-bar{background:#4c3a57}
+.plan-contents progress::-webkit-progress-value{background:#cda8ee}
+.plan-list{margin:0;padding:0;list-style:none}
+.plan-list li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--border)}
+.plan-number{display:grid;place-items:center;width:32px;height:35px;border-radius:6px;background:#392949;color:#e8c6fb;font-weight:700}
+.plan-entry{overflow-wrap:anywhere}.plan-entry a:hover{color:#f2d8ff}
+.plan-entry p{color:var(--muted);font-size:12px;margin-top:3px}
+.plan-order{display:flex}.plan-order button:disabled{cursor:default;opacity:.28}
+.plan-up{transform:rotate(-90deg)}.plan-down{transform:rotate(90deg)}
+.plan-local{margin-top:10px}
+.book-reader{max-width:900px;margin-inline:auto}
+.book-heading{border-bottom:1px solid #634e70;padding:0 0 14px}
+.book-heading .eyebrow{font-size:10px;line-height:1.5}
+.book-heading p{color:var(--muted)}
+.book-settings{border:1px solid var(--border);border-radius:8px;padding:9px 12px;background:#21192a}
+.book-settings .reading-controls{margin:9px 0 0}
+.book-reader [data-book-page]{padding:clamp(22px,6vw,67px);border:1px solid #59446a;box-shadow:inset 7px 0 14px #0d07163d,0 9px 23px #0003}
+.book-reader [data-book-page].paper{background:linear-gradient(90deg,#ba9f7c38 0%,transparent 8%),#f6eddc;border-color:#bfac93;box-shadow:inset -4px 0 #ede0c9,inset -6px 0 #d8c7ae,0 9px 23px #0003}
+.book-reader [data-book-page] .reader-copy{min-height:10em;line-height:1.82}
+.book-reader [data-book-page] .reader-copy p:first-child::first-letter{font:600 2.75em/.85 var(--serif);float:left;padding:.08em .12em 0 0;color:#b287c6}
+.book-reader [data-book-page].paper .reader-copy p:first-child::first-letter{color:#70475d}
+.book-reader .media{max-height:58vh}
+.book-navigation{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center}
+.book-navigation :last-child{justify-self:end}
+.book-navigation :first-child{justify-self:start}
+@media(max-width:550px){
+ .reader-plan-cover{padding:16px}
+ .plan-list li{gap:5px}
+ .plan-order .icon-btn{width:29px}
+ .book-navigation{grid-template-columns:1fr 1fr}
+ .book-navigation>div{grid-row:1;grid-column:1/-1;justify-self:center!important}
+}

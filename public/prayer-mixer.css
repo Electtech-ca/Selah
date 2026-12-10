@@ -1,0 +1,16 @@
+.prayer-mixer{margin-top:14px;min-width:0;background:radial-gradient(ellipse at 90% 0,#392846,#221b2b 62%)}
+.meditation-tools .prayer-mixer{margin-top:0}
+.prayer-mixer h2{margin:0 0 4px}
+.prayer-mixer h3{font-size:16px;margin:0 0 1px;color:#f0d9f9}
+.prayer-mixer-layers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.prayer-mixer-layer{display:grid;align-content:start;gap:7px;padding:9px;background:#211829b5;border:1px solid #503b5d;border-radius:8px;min-width:0}
+.prayer-mixer-layer label{font-size:11px;min-width:0}
+.prayer-mixer-layer input[type=file]{font-size:11px;padding:5px;min-width:0;width:100%}
+.prayer-mixer-layer input[type=range]{width:100%;min-width:0;accent-color:#d2a9ee;padding:0}
+.prayer-mixer-layer select{font-size:12px;width:100%;min-width:0}
+.prayer-mixer-layer [data-mix-file-info]:empty{display:none}
+.prayer-mixer-layer [data-mix-file-info] span{overflow-wrap:anywhere}
+.prayer-repeat{flex-wrap:wrap}
+@media(max-width:1150px) and (min-width:781px){.meditation-tools .prayer-mixer-layers{grid-template-columns:1fr}}
+@media(max-width:780px){.meditation-tools .prayer-mixer{order:2}.meditation-tools>section:last-child{order:3}.meditation-grid>div:first-child>section+section{order:4}}
+@media(max-width:390px){.prayer-mixer-layers{grid-template-columns:1fr}}

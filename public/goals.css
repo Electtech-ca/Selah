@@ -1,0 +1,48 @@
+.goal-page{gap:15px}
+.goal-page .page-title{margin-bottom:4px}
+.goal-page .page-title .icon{width:14px;height:14px}
+.goal-grid{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(0,1fr);gap:15px}
+.goal-feature{display:grid;align-content:center;justify-items:start;gap:10px;min-height:235px;padding:23px;border:1px solid #674a75;border-radius:12px;background:linear-gradient(93deg,#291c32f2,#31213dcc 48%,#37264460),url('/hero.webp') center/cover}
+.goal-feature h2{font-size:clamp(30px,4vw,49px);letter-spacing:-.035em}
+.goal-feature p{color:#efe2f7;line-height:1.6;max-width:36ch}
+.goal-feature-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:4px}
+.goal-meditation{align-content:center;min-height:190px}
+.goal-meditation .icon{width:14px;height:14px}
+.goal-meditation h2,.goal-missed h2{margin:0}
+.goal-complete{display:inline-flex;align-items:center;gap:6px;border:1px solid #5b517b;background:#302844;color:#f1d9fc;padding:7px 10px;border-radius:8px;font-weight:700;font-size:12px}
+.goal-missed{display:flex;align-items:center;gap:13px;padding:13px 15px;border:1px solid #745846;border-radius:10px;background:#382a2d;color:#ffe4cb;flex-wrap:wrap}
+.goal-missed h2{font-size:18px}
+.goal-missed p{margin-top:4px;color:#ebccbb;line-height:1.4}
+.goal-missed>.btn{margin-left:auto}
+.goal-alert{display:grid;place-items:center;flex:none;width:37px;height:37px;border-radius:50%;background:#523644;color:#ffd8b6;font-size:23px;font-family:var(--serif)}
+.goal-stat{color:var(--muted)}
+.goal-stat strong{color:#f0d2ff;font-size:17px}
+.goal-history{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.goal-day{display:grid;align-content:center;gap:4px;padding:9px 4px;text-align:center;min-height:61px;border:1px solid #4a3856;border-radius:7px;background:#291f33;overflow-wrap:anywhere;color:#ccbcd4;font-size:12px}
+.goal-day b{font-size:10px}
+.goal-day[data-status="Complete"]{background:#362849;border-color:#72518a;color:#f0ccff}
+.goal-day[data-status="Missed"]{background:#382a2d;border-color:#6c5042;color:#f5c6a6}
+.goal-day[data-status="Today"]{border-color:#8b679d;color:#f9e5ff}
+.goal-reader-note,.goal-reading-footer,.goal-home{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.goal-reader-note{margin:0 0 12px;color:#e5c1f6}.goal-reader-note .icon{width:16px;height:16px}
+.goal-reader-note .text-link{margin-left:3px}
+.goal-reading-footer{justify-content:center;margin:15px 0}
+.goal-home{justify-content:space-between}
+dialog:has(.goal-victory){color:#fff3f8;background:radial-gradient(ellipse at 50% 30%,#583852,#2b1e37 55%,#251b31);border-color:#a8788f;box-shadow:0 0 65px #90617e61;overflow-x:hidden}
+dialog:has(.goal-victory)::backdrop{background:#120b17dd}
+dialog:has(.goal-victory) .section-head h2{font-size:clamp(25px,5vw,35px);letter-spacing:-.035em}
+.goal-victory{display:grid;justify-items:center;gap:12px;text-align:center}
+.goal-victory p{max-width:38ch;color:#f2e1ef;line-height:1.6}
+.goal-victory .button-row{justify-content:center;flex-wrap:wrap;margin:5px 0}
+.goal-stage{position:relative;display:grid;place-items:center;width:100%;height:138px;isolation:isolate}
+.goal-medal{width:98px;height:98px;display:grid;place-items:center;border-radius:50%;background:radial-gradient(#ffe9b5,#ebc27e);color:#64402f;box-shadow:0 0 0 9px #eec17e28,0 0 0 18px #eec17e0e,0 0 54px #efb97a80;animation:goal-rise .75s cubic-bezier(.16,1,.3,1) both}
+.goal-medal .icon{width:49px;height:49px;stroke-width:1.3}
+.goal-sparks{position:absolute;inset:0;z-index:-1}
+.goal-sparks i{position:absolute;left:50%;top:50%;width:6px;height:12px;background:#fbd197;border-radius:2px;animation:goal-confetti 1.2s var(--spark-delay) ease-out both}
+.goal-sparks i:nth-child(3n){background:#ecc7ff}
+.goal-sparks i:nth-child(3n + 1){background:#f4aabb}
+.goal-award{border-radius:20px;padding:6px 12px;background:#50384d;border:1px solid #976b79;color:#ffe0ad;font-size:12px;font-weight:700}
+@keyframes goal-rise{0%{transform:scale(.55);opacity:0}60%{transform:scale(1.13);opacity:1}100%{transform:scale(1)}}
+@keyframes goal-confetti{0%{opacity:0;transform:translate(0,0) scale(.3)}20%{opacity:1}100%{opacity:.5;transform:translate(var(--spark-x),var(--spark-y)) rotate(var(--spark-turn)) scale(.75)}}
+@media(max-width:660px){.goal-grid{grid-template-columns:1fr}.goal-feature{min-height:190px;padding:16px}.goal-history{grid-template-columns:repeat(auto-fit,minmax(51px,1fr))}.goal-missed>.btn{margin-left:0}}
+@media(prefers-reduced-motion:reduce){.goal-medal,.goal-sparks i{animation:none}.goal-sparks i{opacity:.42;transform:translate(var(--spark-x),var(--spark-y)) rotate(var(--spark-turn))}}

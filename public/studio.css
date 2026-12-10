@@ -1,0 +1,42 @@
+.studio-header{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.studio-header h1,.studio-login h1{font-size:clamp(35px,5vw,58px);letter-spacing:-.05em;line-height:1.07;margin:4px 0 8px}
+.studio-header .eyebrow .icon{width:13px;height:13px}
+.studio-tabs{display:flex;gap:6px;border-bottom:1px solid var(--border);margin-bottom:16px;flex-wrap:wrap}
+.studio-tabs a{display:flex;align-items:center;gap:7px;padding:10px 12px;border-bottom:2px solid transparent;color:var(--muted);font-weight:700}
+.studio-tabs a:hover,.studio-tabs [aria-current=page]{color:#eed1ff;border-color:#c597e6;background:#362645}
+.studio-tabs .icon{width:16px;height:16px}
+.studio-login{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:22px;align-items:center;max-width:950px;margin:26px auto}
+.studio-login-copy{padding:25px;border:1px solid #52405d;border-radius:12px;background:linear-gradient(90deg,#2a1d34ef,#281b3697),url('/hero.webp') center/cover;min-height:235px;display:grid;align-content:center}
+.studio-login-copy p{color:#e4d6ef;line-height:1.55;max-width:37ch}
+.studio-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.studio-kpi{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:9px;min-width:0}
+.studio-kpi:hover{border-color:#7d5896}.studio-kpi>span:nth-child(2){font-size:12px;color:var(--muted)}
+.studio-kpi strong{grid-column:1/-1;font:600 36px/1.2 var(--serif);color:#f4e7fa}
+.studio-insights{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:14px}
+.studio-insights .box h2,.studio .box h2{margin:0}
+.studio-spark-bars{min-height:150px;list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(14,minmax(0,1fr));gap:5px;border-bottom:1px solid #6e577b;background:repeating-linear-gradient(to top,transparent 0,transparent 36px,#4a3b545c 36px,#4a3b545c 37px)}
+.studio-spark-bars li{display:flex;align-items:flex-end;justify-content:center;min-width:0}
+.studio-spark-bars i{display:block;width:min(100%,25px);background:linear-gradient(#d0a9e8,#9262b7);border-radius:4px 4px 0 0}
+.studio-bars{display:grid;gap:9px;margin:0;padding:0;list-style:none}
+.studio-bars li>div{display:flex;justify-content:space-between;gap:8px;font-size:12px;margin-bottom:4px}
+.studio-bars strong{color:#e9c8ff}
+.studio-bar-track{display:block;background:#3a2e44;border-radius:4px;height:6px;overflow:hidden}
+.studio-bar-track i{display:block;background:#c2a0e5;height:100%}
+.studio-table-wrap{max-width:100%;overflow:auto;border:1px solid var(--border);border-radius:8px;overscroll-behavior-inline:contain}
+.studio-table{width:100%;border-collapse:collapse;font-size:13px}
+.studio-table th,.studio-table td{padding:10px 11px;text-align:left;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
+.studio-table th{background:#30243a;color:#ebd3f5;font-size:12px;font-weight:700;white-space:nowrap}
+.studio-table tr:last-child td{border-bottom:0}
+.studio-table td .btn,.studio .box>.row .btn{font-size:12px;padding:6px 9px}
+.studio-table .row{gap:5px}
+.studio-subtitle{display:block;margin-top:3px;overflow-wrap:anywhere}
+.studio-state{display:inline-flex;color:#eee1fb;background:#453353;border-radius:16px;padding:4px 8px;font-size:11px;white-space:nowrap}
+.studio-state.approved{color:#bcebd5;background:#2c4640}.studio-state.pending{color:#ffddae;background:#4d3a31}.studio-state.rejected{color:#ffc4d6;background:#543345}.studio-state.archived{color:#d2c6d8;background:#3d3444}
+.studio-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(130px,.45fr);gap:11px}
+dialog:has(.studio-editor){width:min(760px,calc(100% - 24px))}
+.studio-editor textarea[name=body]{min-height:175px}
+.studio-editor textarea[name=note]{min-height:55px}
+.studio-upload:not([hidden]){display:grid;gap:8px}.studio-attest[hidden],.studio-upload[hidden]{display:none!important}
+@media(max-width:1050px){.studio-kpi{grid-template-columns:1fr}.studio-kpi strong{grid-column:auto}}
+@media(max-width:760px){.studio-login,.studio-insights{grid-template-columns:1fr}.studio-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.studio-tabs a{padding:8px 6px;font-size:12px}.studio-table{min-width:490px}}
+@media(max-width:400px){.studio-filters{grid-template-columns:1fr}}
