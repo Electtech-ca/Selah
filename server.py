@@ -15,6 +15,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
 import chat
+import church
 import studio
 from narration import VOICES, render_narration
 
@@ -42,6 +43,7 @@ with db() as connection:
     """)
     chat.setup(connection)
     studio.setup(connection)
+    church.setup(connection)
 
 def now():
     return datetime.now(timezone.utc).isoformat()
@@ -107,6 +109,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.studio_get(path)
         if path.startswith("/api/chat"):
             return self.chat_get(path, parse_qs(url.query))
+        if path.startswith("/api/church/"):
+            return self.church_get(path, parse_qs(url.query))
         if path.startswith("/media/"):
             return self.media(path.removeprefix("/media/"))
         if path.startswith("/api/review-media/"):
@@ -238,6 +242,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.reply({"error": "Admin request is too large."}, 413)
             if path == "/api/studio/content" and not self.studio_authorized():
                 return self.reply({"error": "Sign in to Admin Studio."}, 403)
+            if path.startswith("/api/church/") and length > 65536:
+                return self.reply({"error": "Request is too large."}, 413)
             if path in {"/api/narrate","/api/view","/api/studio/session"} and length > 4096:
                 return self.reply({"error": "Request is too long."}, 413)
             if self.headers.get_content_type() != "application/json":
@@ -255,6 +261,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.narrate(data)
             if path.startswith("/api/chat/"):
                 return self.chat_post(path, data)
+            if path.startswith("/api/church/"):
+                return self.church_post(path, data)
             with db() as connection:
                 if path == "/api/submit":
                     result = self.submit(connection, data)
@@ -485,6 +493,82 @@ class Handler(SimpleHTTPRequestHandler):
             connection.execute("UPDATE submissions SET status=?,previous_status='',revision=revision+1 WHERE id=?", (item["previous_status"] or "draft",identifier))
         studio.audit(connection,"Archived resource" if data["hidden"] else "Restored resource",item["title"])
         return {"ok":True}
+
+    def church_member(self, connection):
+        return church.member_by_key(connection, self.headers.get("X-Member-Key", ""))
+
+    def church_pause(self, connection, data):
+        member = connection.execute("SELECT id,name FROM church_members WHERE id=?", (church.identifier(data, "member"),)).fetchone()
+        if not member:
+            raise ValueError("Member not found.")
+        result = church.set_pause(connection, member["id"], data, clean)
+        studio.audit(connection, "Set break" if result["paused_until"] else "Ended break", member["name"])
+        return result
+
+    def church_get(self, path, query):
+        with db() as connection:
+            if path == "/api/church/announcements":
+                return self.reply(church.announcements(connection))
+            if path == "/api/church/me":
+                member = self.church_member(connection)
+                if not member:
+                    return self.reply({"error": "This personal link is no longer active. Ask the church office for a new one."}, 404)
+                return self.reply(church.member_home(connection, member))
+            if not path.startswith("/api/church/admin/"):
+                return self.reply({"error": "Not found."}, 404)
+            if not self.studio_authorized():
+                return self.reply({"error": "Sign in to the Church Office."}, 403)
+            if path == "/api/church/admin/state":
+                return self.reply(church.state(connection))
+            if path == "/api/church/admin/report":
+                try:
+                    return self.reply(church.report(connection, query.get("from", [""])[0], query.get("to", [""])[0]))
+                except ValueError as error:
+                    return self.reply({"error": str(error)}, 400)
+            match = re.fullmatch(r"/api/church/admin/meeting/([a-z0-9-]{1,40})", path)
+            if match:
+                try:
+                    return self.reply(church.meeting_detail(connection, match[1]))
+                except LookupError as error:
+                    return self.reply({"error": str(error)}, 404)
+        return self.reply({"error": "Not found."}, 404)
+
+    def church_post(self, path, data):
+        with db() as connection:
+            if path.startswith("/api/church/me/"):
+                member = self.church_member(connection)
+                if not member:
+                    return self.reply({"error": "This personal link is no longer active. Ask the church office for a new one."}, 404)
+                if path == "/api/church/me/rsvp":
+                    return self.reply(church.rsvp(connection, member, data))
+                if path == "/api/church/me/pause":
+                    return self.reply(church.set_pause(connection, member["id"], data, clean))
+                return self.reply({"error": "Not found."}, 404)
+            if not self.studio_authorized():
+                return self.reply({"error": "Sign in to the Church Office."}, 403)
+            audit = studio.audit
+            actions = {
+                "member": lambda: church.save_member(connection, data, clean, now, audit),
+                "member-archive": lambda: church.archive_member(connection, data, audit),
+                "member-link": lambda: church.new_key(connection, data, audit),
+                "member-pause": lambda: self.church_pause(connection, data),
+                "group": lambda: church.save_group(connection, data, clean, audit),
+                "group-members": lambda: church.group_members(connection, data, audit),
+                "group-archive": lambda: church.archive_group(connection, data, audit),
+                "meeting": lambda: church.save_meeting(connection, data, clean, now, audit),
+                "meeting-cancel": lambda: church.cancel_meeting(connection, data, audit),
+                "meeting-delete": lambda: church.delete_meeting(connection, data, audit),
+                "attendance": lambda: church.save_attendance(connection, data, clean, audit),
+                "task": lambda: church.save_task(connection, data, clean),
+                "announcement": lambda: church.save_announcement(connection, data, clean, now, audit),
+                "announcement-delete": lambda: church.delete_announcement(connection, data, audit),
+                "service": lambda: church.save_service(connection, data, clean, now, audit),
+                "service-delete": lambda: church.delete_service(connection, data, audit),
+            }
+            handler = actions.get(path.removeprefix("/api/church/admin/")) if path.startswith("/api/church/admin/") else None
+            if not handler:
+                return self.reply({"error": "Not found."}, 404)
+            return self.reply(handler(), 201)
 
 
 if __name__ == "__main__":

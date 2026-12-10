@@ -15,7 +15,7 @@ SETUP_TOKEN = os.environ.get("SELAH_ADMIN_SETUP", "")
 ADMIN_KEY = os.environ.get("SELAH_ADMIN_KEY", "")
 SAMPLES = {"presence": "presence.mp3", "amazing-grace": "amazing-grace.mp3", "seasons": "seasons.mp4"}
 STAGES = ("New", "In conversation", "Active", "Follow-up")
-VIEW_ROUTES = {"home", "library", "read", "authors", "author", "book", "plan", "bible", "goals", "prayer", "meditation", "groups", "chat", "room", "schedule", "wall", "submit", "saved"}
+VIEW_ROUTES = {"home", "library", "read", "authors", "author", "book", "plan", "bible", "goals", "prayer", "meditation", "groups", "chat", "room", "schedule", "wall", "submit", "saved", "announcements", "me"}
 LOCK = threading.Lock()
 SESSIONS = {}
 ATTEMPTS = {}
@@ -122,7 +122,7 @@ def record_request(path, status, elapsed):
     if not path.startswith("/api/") or path.startswith(("/api/studio", "/api/view")):
         return
     group = path.split("/")[2].split("?")[0]
-    if group not in {"library","narrate","messages","chat","rooms","submit","status","review","review-media"}:
+    if group not in {"library","narrate","messages","chat","rooms","submit","status","review","review-media","church"}:
         group = "Other API"
     with LOCK:
         values = METRICS[group]

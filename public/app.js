@@ -24,6 +24,8 @@ const paths={
  sparkle:'M12 2c0 6 4 10 10 10-6 0-10 4-10 10 0-6-4-10-10-10 6 0 10-4 10-10z',
  audio:'M3 13v-2a9 9 0 0 1 18 0v2 M3 13h5v7H6a3 3 0 0 1-3-3z M21 13h-5v7h2a3 3 0 0 0 3-3z',
  video:'M3 5h18v14H3z m7 4 5 3-5 3z',
+ check:'M20 6 9 17l-5-5',
+ chart:'M3 3v18h18 M8 16v-5 M13 16V8 M18 16v-9',
  menu:'M3 6h18 M3 12h18 M3 18h18', close:'m5 5 14 14 M19 5 5 19'
 };
 const icon=(name,cls='')=>`<svg class="icon ${cls}" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name]||paths.book}"/></svg>`;
@@ -34,6 +36,7 @@ const $=s=>document.querySelector(s);
 const main=$('#main'), dialog=$('#dialog');
 const themes=['Faith','Prayer','Spiritual Growth','Hope','Worship','Family','Bible Study','Testimony'];
 const nav=[['EXPLORE',[['home','Discover','home'],['library','Library','compass'],['authors','Authors','users'],['bible','Bible','book']]],['GROW',[['prayer','Prayer Room','heart'],['meditation','Meditation','leaf'],['groups','Study Groups','users'],['chat','Group Chat','chat'],['schedule','Schedule','calendar']]],['PERSONAL',[['goals','Daily Goals','sparkle'],['plan','My Reading Plan','book'],['saved','Saved Resources','bookmark'],['submit','My Submissions','upload'],['admin','Admin Studio','compass']]]];
+const churchNav=()=>['CHURCH',[['announcements','Announcements','bell'],...(local('member-key','')?[['me','My Invitations','calendar']]:[]),['office','Church Office','users']]];
 const quick=[['bible','Read the Bible','Scripture at your pace','book',''],['prayer','Prayer Room','Pray with others','heart','rose'],['meditation','Meditate','Take a quiet moment','leaf','green'],['groups','Study Groups','Connect & grow','users','gold']];
 const formats={Article:'book',Audio:'audio',Video:'video'};
 let library=[], saved=new Set(local('saved',[])), profile=local('name',''), selected='All', query='', age='', currentRoute='', biblePromise, interval, counter, speech, activeExercise=false;
@@ -61,7 +64,7 @@ async function request(url,{data,key}={}){
  return result;
 }
 function side(){
- $('#side').innerHTML=`<a class="logo" href="#home">${icon('logo','brand-icon')}<span><strong>Selah</strong><small>FAITH & COMMUNITY</small></span></a>${nav.map(([label,links])=>`<nav class="nav-group" aria-label="${label}"><label>${label}</label>${links.map(([id,name,glyph])=>`<a ${currentRoute===id?'class="selected" aria-current="page"':''} href="#${id}">${icon(glyph)}${name}</a>`).join('')}</nav>`).join('')}<div class="side-foot"><button class="profile" data-act="profile"><span class="avatar">${esc(profile.slice(0,1).toUpperCase()||'G')}</span><span><b>${esc(profile||'Guest Explorer')}</b><small>My preferences</small></span>${icon('down')}</button></div>`;
+ $('#side').innerHTML=`<a class="logo" href="#home">${icon('logo','brand-icon')}<span><strong>Selah</strong><small>FAITH & COMMUNITY</small></span></a>${[nav[0],churchNav(),...nav.slice(1)].map(([label,links])=>`<nav class="nav-group" aria-label="${label}"><label>${label}</label>${links.map(([id,name,glyph])=>`<a ${currentRoute===id?'class="selected" aria-current="page"':''} href="#${id}">${icon(glyph)}${name}</a>`).join('')}</nav>`).join('')}<div class="side-foot"><button class="profile" data-act="profile"><span class="avatar">${esc(profile.slice(0,1).toUpperCase()||'G')}</span><span><b>${esc(profile||'Guest Explorer')}</b><small>My preferences</small></span>${icon('down')}</button></div>`;
 }
 function renderHeader(){
  $('#top').innerHTML=`<button class="icon-btn mobile-menu" data-act="menu" aria-label="Toggle navigation">${icon('menu')}</button><form class="search" role="search">${icon('search')}<input aria-label="Search library" placeholder="Search teachings, scripture, and more…" value="${esc(query)}"><kbd>/</kbd></form><div class="top-actions"><button class="icon-btn" data-act="notifications" aria-label="Updates">${icon('bell')}</button>${btn('Contribute','submit','primary','upload')}</div>`;
@@ -391,6 +394,9 @@ function render(){
  else if(route==='wall')wall();
  else if(route==='submit')contribution();
  else if(route==='review')review();
+ else if(route==='office')renderOffice(a,b);
+ else if(route==='announcements')publicAnnouncements();
+ else if(route==='me')memberPage(a);
  else if(route==='admin'){if(a==='setup')studioSetup(b);else renderStudio(a)}
  else main.innerHTML=title('Page unavailable','You can return to Discover to continue exploring.')+btn('Discover','home');
 }
@@ -399,6 +405,7 @@ document.addEventListener('click',async e=>{
  if(!button){if(e.target.closest('main')&&document.body.classList.contains('menu'))document.body.classList.remove('menu');return}
  const [command,id,detail,tag]=button.dataset.act.split('/');
  if(command.startsWith('studio-')){studioAction(command,id,detail,tag,button);return}
+ if(command.startsWith('church-')){churchAction(command,id,detail,tag,button);return}
  if(command==='author-format'){
   authorFormat=id;authorShelf(location.hash.slice(1).split('/')[1]);
   main.querySelector(`[data-act="author-format/${id}"]`)?.focus();
@@ -424,7 +431,7 @@ document.addEventListener('click',async e=>{
  if(command==='menu')document.body.classList.toggle('menu');
  if(command==='reload')render();
  if(command==='profile')modal('My preferences',`<form class="grid-form">${field('Your display name',`<input name="name" value="${esc(profile)}" maxlength="55" placeholder="Guest Explorer">`)}<p class="muted">Your name and reading preferences stay on this device.</p><div><button class="btn primary">Save preferences</button></div></form>`,evt=>{evt.preventDefault();profile=evt.currentTarget.elements.name.value.trim();put('name',profile);side();dialog.close();toast('Preferences saved.')});
- if(command==='notifications')modal('Updates',`<div class="stack"><p class="muted">Check review decisions in My Submissions or see what’s coming up on the schedule.</p>${btn('My submissions','submit')}${btn('Open schedule','schedule')}</div>`);
+ if(command==='notifications')churchUpdates();
  if(command==='speak'){
   const copy=$('.reader-copy').cloneNode(true);
   copy.querySelectorAll('sup').forEach(node=>node.remove());
@@ -456,7 +463,7 @@ document.addEventListener('click',async e=>{
 });
 document.addEventListener('keydown',e=>{if(e.key==='/'&&!dialog.open&&!e.ctrlKey&&!e.metaKey&&!e.target.matches('input,textarea,select,[contenteditable]')){e.preventDefault();$('.search input').focus()}if(e.key==='Escape')document.body.classList.remove('menu')});
 function recordPageOpen(){
- if(currentRoute==='admin'||currentRoute==='review')return;
+ if(['admin','review','office','me'].includes(currentRoute))return;
  fetch('/api/view',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({route:currentRoute}),keepalive:true}).catch(()=>{});
 }
 window.addEventListener('hashchange',()=>{if(dialog.open)dialog.close();render();recordPageOpen();main.focus({preventScroll:true})});
