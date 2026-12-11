@@ -63,6 +63,8 @@ function officeDraw(){
  pages[view.tab](body,view.id);
 }
 const groupName=id=>office.data?.groups.find(g=>g.id===id)?.name||'Everyone';
+/* Names of a member's groups that this person can see (a group leader only sees their own groups). */
+const memberGroups=m=>m.groups.map(g=>office.data.groups.find(x=>x.id===g.id)?.name).filter(Boolean).join(', ');
 const memberName=id=>office.data?.members.find(m=>m.id===id)?.name||'';
 
 /* ---------- today ---------- */
@@ -244,7 +246,7 @@ function officeMembers(body){
  const d=office.data, q=office.memberQuery.toLowerCase();
  const list=d.members.filter(m=>(!q||(m.name+' '+m.phone+' '+m.email).toLowerCase().includes(q))&&(!office.memberGroup||m.groups.some(g=>g.id===office.memberGroup)));
  const active=list.filter(m=>!m.archived), archived=list.filter(m=>m.archived);
- const row=m=>[`<b>${esc(m.name)}</b>${m.away?' '+chip('On a break','warn'):''}`,esc(m.status),esc(m.groups.map(g=>groupName(g.id)).join(', ')||'—'),esc(m.phone||'—'),`<div class="row">${action('Edit','church-member-edit/'+m.id,'secondary small')}${m.archived?action('Restore','church-member-restore/'+m.id,'secondary small'):action('Personal link','church-member-link/'+m.id,'secondary small')}</div>`];
+ const row=m=>[`<b>${esc(m.name)}</b>${m.away?' '+chip('On a break','warn'):''}`,esc(m.status),esc(memberGroups(m)||'—'),esc(m.phone||'—'),`<div class="row">${action('Edit','church-member-edit/'+m.id,'secondary small')}${m.archived?action('Restore','church-member-restore/'+m.id,'secondary small'):action('Personal link','church-member-link/'+m.id,'secondary small')}</div>`];
  body.innerHTML=`<div class="row space wrap"><div class="row wrap"><input id="church-msearch" type="search" placeholder="Find a member…" value="${esc(office.memberQuery)}" aria-label="Find a member"><select id="church-mgroup" aria-label="Group"><option value="">All groups</option>${d.groups.map(g=>`<option value="${g.id}" ${office.memberGroup===g.id?'selected':''}>${esc(g.name)}</option>`).join('')}</select></div><div class="row wrap">${action('Download list','church-members-csv','secondary','download')}${action('Add a member','church-member-new','primary','heart')}</div></div>
  <section class="box">${active.length?studioTable(['Name','Status','Groups','Phone',''],active.map(row)):'<p class="muted">No members yet. Start with “Add a member”.</p>'}</section>
  ${archived.length?`<details class="box"><summary>Archived members (${archived.length})</summary>${studioTable(['Name','Status','Groups','Phone',''],archived.map(row))}</details>`:''}`;
@@ -282,7 +284,7 @@ function personalLink(id,fresh=false){
 }
 function membersCsv(){
  const d=office.data;
- churchCsv('church-members.csv',[['Name','Status','Phone','Email','Birthday','Joined','Groups','On a break until'],...d.members.filter(m=>!m.archived).map(m=>[m.name,m.status,m.phone,m.email,m.birthday,m.joined,m.groups.map(g=>groupName(g.id)).join('; '),m.away?m.paused_until.slice(0,10):''])]);
+ churchCsv('church-members.csv',[['Name','Status','Phone','Email','Birthday','Joined','Groups','On a break until'],...d.members.filter(m=>!m.archived).map(m=>[m.name,m.status,m.phone,m.email,m.birthday,m.joined,memberGroups(m).replace(/, /g,'; '),m.away?m.paused_until.slice(0,10):''])]);
 }
 function churchCsv(name,rows){
  const cell=v=>{let s=String(v??'');if(/^[=+\-@]/.test(s))s="'"+s;return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};

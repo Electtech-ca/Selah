@@ -108,6 +108,7 @@ function stopNarration(){
  const state=speech;
  speech=null;
  state.controller.abort();
+ if(state.spoken&&window.speechSynthesis)speechSynthesis.cancel();
  state.audio.pause();
  state.audio.removeAttribute('src');
  if(state.url)URL.revokeObjectURL(state.url);
@@ -127,6 +128,7 @@ function narrationParts(text){
  if(part)parts.push(part);
  return parts;
 }
+let narrationOffline=false;
 async function speak(text,button){
  if(speech?.button===button){
   if(speech.waiting){
@@ -153,7 +155,22 @@ async function speak(text,button){
   if(!reply.ok)throw Error('Narration is temporarily unavailable. Please try again.');
   return reply.blob();
  };
- const fail=()=>{if(speech===state){stopNarration();toast('Narration could not play. Please try again.')}};
+ /* When the natural voice is not installed on the server, read aloud with the device's own voice instead. */
+ const deviceVoice=(from=0)=>{
+  if(!window.speechSynthesis||speech!==state)return false;
+  narrationOffline=true;state.spoken=true;speechSynthesis.cancel();
+  const rest=parts.slice(from);let index=0;
+  const next=()=>{
+   if(speech!==state)return;
+   if(index>=rest.length){stopNarration();return}
+   const say=new SpeechSynthesisUtterance(rest[index++]);say.rate=prefs.rate||1;say.lang='en';
+   say.onend=next;say.onerror=event=>{if(speech===state&&event.error!=='interrupted'&&event.error!=='canceled'){stopNarration();toast('Narration could not play on this device.')}};
+   speechSynthesis.speak(say);
+  };
+  button.textContent='Stop narration';next();return true;
+ };
+ const fail=(index=0)=>{if(speech===state&&!deviceVoice(index)){stopNarration();toast('Narration could not play. Please try again.')}};
+ if(narrationOffline&&deviceVoice(0))return;
  const playPart=async (index,task)=>{
   try{
    const blob=await task;
@@ -163,7 +180,7 @@ async function speak(text,button){
    state.audio.src=state.url;
    state.audio.playbackRate=prefs.rate;
    let next;
-   state.audio.onerror=fail;
+   state.audio.onerror=()=>fail(index);
    state.audio.onended=()=>{
     if(speech!==state)return;
     if(next)playPart(index+1,next);
@@ -182,7 +199,7 @@ async function speak(text,button){
     next=fetchPart(parts[index+1]);
     next.catch(()=>{});
    }
-  }catch{fail()}
+  }catch{fail(index)}
  };
  button.textContent='Preparing narration…';
  await playPart(0,fetchPart(parts[0]));
