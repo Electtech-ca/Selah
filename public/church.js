@@ -75,8 +75,10 @@ function officeToday(body){
  const month=new Date().getMonth()+1;
  const birthdays=d.members.filter(m=>!m.archived&&m.birthday&&Number(m.birthday.slice(5,7))===month).sort((a,b)=>a.birthday.slice(8).localeCompare(b.birthday.slice(8)));
  const away=d.members.filter(m=>!m.archived&&m.away);
+ const fresh=d.members.filter(m=>!m.archived&&m.self_registered&&!m.reviewed);
  const tiles=[['Schedule a meeting','church-meeting-new','calendar',''],['Take attendance','church-attendance-next','check','green'],['Post an announcement','church-news-new','bell','gold'],...(portalLeader()?[]:[['Record a service','church-service-new','book','rose']]),['Add a member','church-member-new','heart',''],['See this month’s report','church-go/reports','chart','green']];
- body.innerHTML=`<h2 class="church-greet">What would you like to do?</h2>
+ body.innerHTML=`${fresh.length?`<section class="box stack church-new"><h2>${icon('heart')} New people joined online (${fresh.length})</h2><p class="muted">Say hello, check their groups, then mark them as welcomed.</p><ul class="church-plain">${fresh.map(m=>`<li><span><b>${esc(m.name)}</b><small class="meta"> ${esc(m.status)}${m.phone?' · '+esc(m.phone):''}${m.email?' · '+esc(m.email):''}${memberGroups(m)?' · '+esc(memberGroups(m)):''}</small></span><span class="row wrap">${action('Open','church-member-edit/'+m.id)}${action('Welcomed','church-welcome/'+m.id,'primary','check')}</span></li>`).join('')}</ul></section>`:''}
+ <h2 class="church-greet">What would you like to do?</h2>
  <div class="church-tiles">${tiles.map(([label,act,glyph,tone])=>`<button type="button" class="church-tile" data-act="${act}"><span class="tile ${tone}">${icon(glyph)}</span><b>${label}</b></button>`).join('')}</div>
  <div class="split">
   <section class="box stack"><h2>Coming up this week</h2>${soon.length?`<div class="church-list">${soon.map(meetingRow).join('')}</div>`:'<p class="muted">No meetings this week. Use “Schedule a meeting” to add one.</p>'}</section>
@@ -113,8 +115,8 @@ function officeGroup(body,id){
  ${portalLeader()?'':`<div>${action('Remove this group','church-group-archive/'+id,'secondary')}</div>`}`;
 }
 function groupForm(g={}){
- modal(g.id?'Edit group':'New group',`<form class="grid-form">${field('Group name',`<input name="name" maxlength="60" required value="${esc(g.name||'')}" placeholder="e.g. Men’s Fellowship">`)}${field('What is this group for? (optional)',`<textarea name="description" maxlength="240">${esc(g.description||'')}</textarea>`)}<div><button class="btn primary">Save group</button></div></form>`,e=>churchSubmit(e,async data=>{
-  const result=await churchApi('group',{...data,id:g.id||''});dialog.close();toast('Group saved.');
+ modal(g.id?'Edit group':'New group',`<form class="grid-form">${field('Group name',`<input name="name" maxlength="60" required value="${esc(g.name||'')}" placeholder="e.g. Men’s Fellowship">`)}${field('What is this group for? (optional)',`<textarea name="description" maxlength="240">${esc(g.description||'')}</textarea>`)}<label class="church-check member-pick"><input type="checkbox" name="open" ${g.id?(g.open?'checked':''):'checked'}><span>Members can join this group themselves<small>From their own member page. Untick for groups the church appoints, like Elders.</small></span></label><div><button class="btn primary">Save group</button></div></form>`,e=>churchSubmit(e,async(data,form)=>{
+  const result=await churchApi('group',{...data,open:form.elements.open.checked,id:g.id||''});dialog.close();toast('Group saved.');
   if(g.id)officeLoad();else location.hash='office/group/'+result.id;
  }));
 }
@@ -391,10 +393,10 @@ function reportCsv(){
 /* ---------- member page ---------- */
 async function memberPage(key){
  if(key){put('member-key',key);history.replaceState(null,'','#me');}
- if(!local('member-key','')){main.innerHTML=title('My invitations','Open the personal link the church office sent you to see your meeting invitations here.')+btn('Announcements','announcements');return}
+ if(!local('member-key','')){main.innerHTML=`<div class="stack"><div class="page-title"><span class="eyebrow">${icon('users')} MY CHURCH</span><h1>My Church</h1><p>Your invitations, groups, attendance and details in one place.</p></div>${memberWelcomeChoices()}</div>`;return}
  main.innerHTML='<p class="muted">Loading…</p>';
  let d;
- try{d=await memberApi('me')}catch(error){main.innerHTML=title('My invitations',esc(error.message))+`<div class="row">${btn('Announcements','announcements')}${action('Forget this link','church-forget')}</div>`;return}
+ try{d=await memberApi('me')}catch(error){main.innerHTML=title('My Church',esc(error.message))+`<div class="row">${btn('Member sign in','signin','primary')}${action('Sign out on this device','church-forget')}</div>`;return}
  if(currentRoute!=='me')return;
  const me=d.member, first=me.name.split(' ')[0];
  const breakBox=me.away?`<section class="church-break on"><div><h2>You’re taking a break</h2><p>Until <b>${esc(churchWhen(me.paused_until))}</b>. You won’t be invited to meetings, and leaders can’t see your phone or email during this time.${me.pause_note?' Your note: “'+esc(me.pause_note)+'”':''}</p></div>${action('End my break now','church-break-end','primary')}</section>`
@@ -405,7 +407,9 @@ async function memberPage(key){
   ${m.cancelled?'':m.away?'<p class="muted">You’re on a break for this meeting.</p>':`<div class="church-rsvp" role="group" aria-label="Can you come?"><span>Can you come?</span>${[['yes','Yes, I’ll be there'],['maybe','Maybe'],['no','Can’t make it']].map(([k,l])=>`<button type="button" class="btn ${m.rsvp===k?'primary':'secondary'}" aria-pressed="${m.rsvp===k}" data-act="church-rsvp/${m.id}/${k}">${l}</button>`).join('')}${action('Add to calendar','church-my-ics/'+m.id,'secondary small','calendar')}</div>`}</article>`).join(''):'<p class="empty">No upcoming meetings right now.</p>'}</section>
  ${me.away?'':breakBox}
  <section class="stack"><h2>Announcements</h2>${d.announcements.length?d.announcements.map(a=>newsCard(a)).join(''):'<p class="empty">No announcements right now.</p>'}</section>
- <p class="meta">This page is personal to you. ${action('Forget this link on this device','church-forget','secondary small')}</p></div>`;
+ ${memberExtras(d)}
+ <p class="meta">This page is personal to you. ${action('Sign out on this device','church-forget','secondary small')}</p></div>`;
+ memberExtrasWire();
  office.member=d;
  const form=$('#church-break');
  if(form){
@@ -465,7 +469,8 @@ async function churchAction(command,id,detail,tag,button){
   if(command==='church-rsvp'){button.disabled=true;await memberApi('me/rsvp',{meeting:id,answer:detail});toast(detail==='yes'?'Thank you! See you there.':detail==='no'?'Thanks for letting us know.':'Thanks. Let us know when you’re sure.');memberPage();return}
   if(command==='church-my-ics'){const m=office.member?.invites.find(x=>x.id===id);if(m)churchIcs(m);return}
   if(command==='church-break-end'){await memberApi('me/pause',{until:''});toast('Welcome back! Your break has ended.');memberPage();return}
-  if(command==='church-forget'){localStorage.removeItem('selah-member-key');toast('This device no longer remembers your personal link.');location.hash='announcements';side();return}
+  if(command==='church-welcome'){button.disabled=true;await churchApi('member-welcome',{id});toast('Marked as welcomed.');officeLoad();return}
+  if(command==='church-forget'){localStorage.removeItem('selah-member-key');toast('You are signed out on this device.');location.hash='me';side();return}
  }catch(error){toast(error.message);if(button)button.disabled=false}
 }
 function confirmInline(button,label){

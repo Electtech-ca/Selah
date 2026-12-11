@@ -36,7 +36,7 @@ const $=s=>document.querySelector(s);
 const main=$('#main'), dialog=$('#dialog');
 const themes=['Faith','Prayer','Spiritual Growth','Hope','Worship','Family','Bible Study','Testimony'];
 const nav=[['EXPLORE',[['home','Discover','home'],['library','Library','compass'],['authors','Authors','users'],['bible','Bible','book']]],['GROW',[['prayer','Prayer Room','heart'],['meditation','Meditation','leaf'],['groups','Study Groups','users'],['chat','Group Chat','chat'],['schedule','Schedule','calendar']]],['PERSONAL',[['goals','Daily Goals','sparkle'],['plan','My Reading Plan','book'],['saved','Saved Resources','bookmark'],['submit','My Submissions','upload']]]];
-const churchNav=()=>['CHURCH',[['announcements','Announcements','bell'],...(local('member-key','')?[['me','My Invitations','calendar']]:[]),['office','Admin Portal','compass']]];
+const churchNav=()=>['CHURCH',[['announcements','Announcements','bell'],...(local('member-key','')?[['me','My Church','calendar']]:[['register','Join our church','heart'],['signin','Member sign in','users']]),['office','Admin Portal','compass']]];
 const quick=[['bible','Read the Bible','Scripture at your pace','book',''],['prayer','Prayer Room','Pray with others','heart','rose'],['meditation','Meditate','Take a quiet moment','leaf','green'],['groups','Study Groups','Connect & grow','users','gold']];
 const formats={Article:'book',Audio:'audio',Video:'video'};
 let library=[], saved=new Set(local('saved',[])), profile=local('name',''), selected='All', query='', age='', currentRoute='', biblePromise, interval, counter, speech, activeExercise=false;
@@ -415,6 +415,8 @@ function render(){
  else if(route==='announcements')publicAnnouncements();
  else if(route==='me')memberPage(a);
  else if(route==='team')renderTeam();
+ else if(route==='register')registerPage();
+ else if(route==='signin')memberSignIn();
  else if(route==='join')renderJoin(a);
  else if(route==='admin'){if(a==='setup')studioSetup(b);else renderStudio(a)}
  else main.innerHTML=title('Page unavailable','You can return to Discover to continue exploring.')+btn('Discover','home');
@@ -426,6 +428,7 @@ document.addEventListener('click',async e=>{
  if(command.startsWith('studio-')){studioAction(command,id,detail,tag,button);return}
  if(command.startsWith('church-')){churchAction(command,id,detail,tag,button);return}
  if(command.startsWith('portal-')){portalAction(command,id,detail,tag,button);return}
+ if(command.startsWith('member-')){memberAction(command,id,detail,tag,button);return}
  if(command==='author-format'){
   authorFormat=id;authorShelf(location.hash.slice(1).split('/')[1]);
   main.querySelector(`[data-act="author-format/${id}"]`)?.focus();

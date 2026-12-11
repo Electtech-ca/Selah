@@ -252,7 +252,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.studio_denied()
             if path.startswith("/api/church/") and length > 65536:
                 return self.reply({"error": "Request is too large."}, 413)
-            if path in {"/api/narrate","/api/view","/api/studio/session","/api/studio/join"} and length > 4096:
+            if path in {"/api/narrate","/api/view","/api/studio/session","/api/studio/join","/api/church/register","/api/church/member-login"} and length > 4096:
                 return self.reply({"error": "Request is too long."}, 413)
             if self.headers.get_content_type() != "application/json":
                 return self.reply({"error": "Expected JSON."}, 415)
@@ -534,6 +534,18 @@ class Handler(SimpleHTTPRequestHandler):
         studio.audit(connection,"Archived resource" if data["hidden"] else "Restored resource",item["title"])
         return {"ok":True}
 
+    THROTTLE = {}
+
+    def church_throttle(self):
+        """At most 20 registrations or member sign-ins from one address in ten minutes."""
+        instant, ip = time.monotonic(), self.client_address[0]
+        with studio.LOCK:
+            for key in [key for key, (start, _) in Handler.THROTTLE.items() if start < instant - 600]:
+                Handler.THROTTLE.pop(key, None)
+            start, count = Handler.THROTTLE.get(ip, (instant, 0))
+            Handler.THROTTLE[ip] = (start, count + 1)
+        return count < 20
+
     def office_person(self):
         """The signed-in owner, admin or group leader, for Church Office requests."""
         person = self.signed_in()
@@ -554,6 +566,8 @@ class Handler(SimpleHTTPRequestHandler):
         with db() as connection:
             if path == "/api/church/announcements":
                 return self.reply(church.announcements(connection))
+            if path == "/api/church/groups":
+                return self.reply(church.open_groups(connection))
             if path == "/api/church/me":
                 member = self.church_member(connection)
                 if not member:
@@ -583,6 +597,16 @@ class Handler(SimpleHTTPRequestHandler):
         return self.reply({"error": "Not found."}, 404)
 
     def church_post(self, path, data):
+        if path in ("/api/church/register", "/api/church/member-login"):
+            if not self.church_throttle():
+                return self.reply({"error": "Too many tries. Please wait ten minutes and try again."}, 429)
+            with db() as connection:
+                try:
+                    if path == "/api/church/register":
+                        return self.reply(church.register(connection, data, clean, now, studio.audit), 201)
+                    return self.reply(church.member_sign_in(connection, data), 201)
+                except PermissionError as error:
+                    return self.reply({"error": str(error)}, 403)
         with db() as connection:
             if path.startswith("/api/church/me/"):
                 member = self.church_member(connection)
@@ -592,6 +616,12 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.reply(church.rsvp(connection, member, data))
                 if path == "/api/church/me/pause":
                     return self.reply(church.set_pause(connection, member["id"], data, clean))
+                if path == "/api/church/me/profile":
+                    return self.reply(church.update_profile(connection, member, data, clean))
+                if path == "/api/church/me/password":
+                    return self.reply(church.set_member_password(connection, member, data, clean))
+                if path == "/api/church/me/groups":
+                    return self.reply(church.member_groups(connection, member, data))
                 return self.reply({"error": "Not found."}, 404)
             person = self.office_person()
             if not person:
@@ -602,6 +632,7 @@ class Handler(SimpleHTTPRequestHandler):
                 "member-archive": lambda: church.archive_member(connection, data, audit),
                 "member-link": lambda: church.new_key(connection, data, audit),
                 "member-pause": lambda: self.church_pause(connection, data),
+                "member-welcome": lambda: church.welcome(connection, data, audit),
                 "group": lambda: church.save_group(connection, data, clean, audit),
                 "group-members": lambda: church.group_members(connection, data, audit),
                 "group-archive": lambda: church.archive_group(connection, data, audit),

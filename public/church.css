@@ -121,3 +121,16 @@
 .portal-person>.row{justify-content:flex-end}
 @media(max-width:900px){.portal-person{grid-template-columns:1fr 1fr}.portal-person>.row{grid-column:1/-1;justify-content:flex-start}}
 @media(max-width:520px){.portal-person{grid-template-columns:1fr}.portal-bar{padding:8px}.portal-places a{padding:7px 9px}}
+
+/* Member app */
+.member-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px;max-width:720px}
+.member-choices .church-tile{text-decoration:none;color:inherit}
+.member-choices small{font-weight:500}
+.member-form{max-width:720px}
+.member-hint{margin-top:-6px}
+.church-check.member-pick{justify-content:flex-start}
+.church-check:has(input[name=status]:checked){border-color:#9a72b8;background:#33243f}
+.member-groups li{align-items:center}
+.member-groups small{display:block}
+.church-new{border-color:#5d8f7f;background:#1f2b29}
+.member-groups li{flex-wrap:nowrap;gap:12px}.member-groups li>span:first-child{flex:1;min-width:0}.member-groups li>.btn,.member-groups li>.chip{flex:none}

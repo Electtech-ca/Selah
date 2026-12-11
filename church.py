@@ -80,6 +80,17 @@ def setup(connection):
         "INSERT OR IGNORE INTO church_groups(id,name,description,sort) VALUES (?,?,?,?)",
         [(gid, name, about, index) for index, (gid, name, about) in enumerate(GROUPS)],
     )
+    import db
+    groups = db.columns(connection, "church_groups")
+    if "open" not in groups:
+        # Members may join an open group themselves. Elders and Ministers are chosen by the church.
+        connection.execute("ALTER TABLE church_groups ADD COLUMN open INTEGER NOT NULL DEFAULT 1")
+        connection.execute("UPDATE church_groups SET open=0 WHERE id IN ('elders','ministers')")
+    members = db.columns(connection, "church_members")
+    for column, definition in (("salt", "TEXT NOT NULL DEFAULT ''"), ("verifier", "TEXT NOT NULL DEFAULT ''"),
+                               ("self_registered", "INTEGER NOT NULL DEFAULT 0"), ("reviewed", "INTEGER NOT NULL DEFAULT 1")):
+        if column not in members:
+            connection.execute(f"ALTER TABLE church_members ADD COLUMN {column} {definition}")
 
 
 # ---------- helpers ----------
@@ -186,6 +197,7 @@ def roster(connection, meeting):
 def member_view(row, groups=None):
     item = {key: row[key] for key in ("id", "name", "phone", "email", "birthday", "status", "joined", "notes",
                                       "key", "paused_until", "pause_note", "archived")}
+    item["self_registered"], item["reviewed"] = bool(row["self_registered"]), bool(row["reviewed"])
     item["away"] = paused(row)
     if groups is not None:
         item["groups"] = groups.get(row["id"], [])
@@ -202,7 +214,7 @@ def state(connection):
     members = [member_view(row, memberships) for row in
                connection.execute("SELECT * FROM church_members ORDER BY archived, lower(name)")]
     groups = [dict(row) for row in connection.execute("""
-        SELECT g.id,g.name,g.description,
+        SELECT g.id,g.name,g.description,g.open,
           (SELECT count(*) FROM church_memberships s JOIN church_members m ON m.id=s.member_id AND m.archived=0 WHERE s.group_id=g.id) AS size,
           (SELECT group_concat(m.name, ', ') FROM church_memberships s JOIN church_members m ON m.id=s.member_id AND m.archived=0 WHERE s.group_id=g.id AND s.leader=1) AS leaders,
           (SELECT min(start) FROM church_meetings WHERE group_id=g.id AND cancelled=0 AND start>=?) AS next
@@ -301,13 +313,14 @@ def new_key(connection, data, audit):
 def save_group(connection, data, clean, audit):
     gid = identifier(data, optional=True)
     name, about = clean(data, "name", 60), clean(data, "description", 240, 0)
+    is_open = int(data.get("open") in (True, "on", "1", 1))
     if gid:
-        if not connection.execute("UPDATE church_groups SET name=?,description=? WHERE id=? AND archived=0",
-                                  (name, about, gid)).rowcount:
+        if not connection.execute("UPDATE church_groups SET name=?,description=?,open=? WHERE id=? AND archived=0",
+                                  (name, about, is_open, gid)).rowcount:
             raise ValueError("Group not found.")
     else:
         gid = (re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:24] or "group") + "-" + secrets.token_hex(3)
-        connection.execute("INSERT INTO church_groups(id,name,description) VALUES (?,?,?)", (gid, name, about))
+        connection.execute("INSERT INTO church_groups(id,name,description,open) VALUES (?,?,?,?)", (gid, name, about, is_open))
     audit(connection, "Saved group", name)
     return {"id": gid}
 
@@ -631,7 +644,7 @@ def follow_up(connection, scope=None):
 # ---------- group leaders ----------
 # A group leader sees and runs only their own groups. These checks run before each change they make.
 
-LEADER_ACTIONS = {"member", "member-link", "member-pause", "group-members", "meeting", "meeting-cancel",
+LEADER_ACTIONS = {"member", "member-link", "member-pause", "member-welcome", "group-members", "meeting", "meeting-cancel",
                   "meeting-delete", "attendance", "task", "announcement", "announcement-delete"}
 
 
@@ -682,8 +695,8 @@ def check_leader(connection, action, data, scope):
         others = [gid for gid in current if gid not in scope]
         data["groups"] = mine + others
         data["leads"] = [gid for gid in leads if gid in scope] + [gid for gid in others if current[gid]]
-    elif action in ("member-link", "member-pause"):
-        if data.get("id" if action == "member-link" else "member") not in in_scope(connection, scope):
+    elif action in ("member-link", "member-pause", "member-welcome"):
+        if data.get("member" if action == "member-pause" else "id") not in in_scope(connection, scope):
             raise denied
     elif action == "group-members":
         if data.get("group") not in scope:
@@ -737,12 +750,141 @@ def member_home(connection, member):
             item = dict(row)
             item["away"] = paused(member, row["start"])
             invites.append(item)
+    history = []
+    if ids:
+        marks = ",".join("?" * len(ids))
+        for row in connection.execute(f"""
+            SELECT t.id,t.title,t.start,g.name AS group_name,
+              EXISTS(SELECT 1 FROM church_attendance a WHERE a.meeting_id=t.id AND a.member_id=?) AS present
+            FROM church_meetings t JOIN church_groups g ON g.id=t.group_id
+            WHERE t.group_id IN ({marks}) AND t.taken=1 AND t.cancelled=0 AND t.start>=? ORDER BY t.start DESC LIMIT 12
+        """, (member["id"], *ids, member["joined"])):
+            item = dict(row)
+            item["present"] = bool(item["present"])
+            history.append(item)
     return {
         "member": {"name": member["name"], "paused_until": member["paused_until"],
-                   "pause_note": member["pause_note"], "away": paused(member)},
-        "groups": groups, "invites": invites,
+                   "pause_note": member["pause_note"], "away": paused(member),
+                   "phone": member["phone"], "email": member["email"], "birthday": member["birthday"],
+                   "status": member["status"], "joined": member["joined"], "has_password": bool(member["verifier"])},
+        "groups": groups, "invites": invites, "history": history, "open_groups": open_groups(connection),
         "announcements": announcements(connection, groups=ids),
     }
+
+
+# ---------- members helping themselves ----------
+
+def open_groups(connection):
+    """Groups that anyone may join from the member app."""
+    return [dict(row) for row in connection.execute(
+        "SELECT id,name,description FROM church_groups WHERE archived=0 AND open=1 ORDER BY sort,name")]
+
+
+def _member_password(data, clean):
+    password = data.get("password", "")
+    if not isinstance(password, str) or not 8 <= len(password) <= 128:
+        raise ValueError("Choose a password with at least 8 characters.")
+    import studio
+    salt = secrets.token_hex(16)
+    return salt, studio.hash_password(password, salt)
+
+
+def _contact(connection, data, clean, member_id=""):
+    phone, email = clean(data, "phone", 40, 0), clean(data, "email", 160, 0).lower()
+    if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        raise ValueError("Enter a valid email address, or leave it empty.")
+    if email and connection.execute("SELECT 1 FROM church_members WHERE lower(email)=? AND id<>? AND archived=0",
+                                    (email, member_id)).fetchone():
+        raise ValueError("This email is already registered. Use Member sign in, or ask the church office for your link.")
+    return phone, email
+
+
+def register(connection, data, clean, now, audit):
+    """A new person adds themselves to the church directory from the member app."""
+    name = clean(data, "name", 100, 2)
+    phone, email = _contact(connection, data, clean)
+    if not phone and not email:
+        raise ValueError("Add a phone number or an email so the church can reach you.")
+    status = data.get("status", "Visitor")
+    if status not in STATUSES:
+        raise ValueError("Tell us whether you are a member, a visitor or a new convert.")
+    salt, verifier = ("", "")
+    if data.get("password"):
+        if not email:
+            raise ValueError("Add your email to sign in with a password, or leave the password empty.")
+        salt, verifier = _member_password(data, clean)
+    groups = data.get("groups", [])
+    allowed = {group["id"] for group in open_groups(connection)}
+    if not isinstance(groups, list) or any(gid not in allowed for gid in groups):
+        raise ValueError("Choose from the groups listed.")
+    mid, key = secrets.token_hex(8), secrets.token_urlsafe(18)
+    connection.execute("""INSERT INTO church_members(id,name,phone,email,birthday,status,joined,notes,key,created,
+        salt,verifier,self_registered,reviewed) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,1,0)""",
+        (mid, name, phone, email, day(data.get("birthday"), "birthday"), status, utcnow().date().isoformat(),
+         "", key, now(), salt, verifier))
+    connection.executemany("INSERT INTO church_memberships VALUES (?,?,0)", [(gid, mid) for gid in dict.fromkeys(groups)])
+    audit(connection, "Registered online", name)
+    return {"key": key}
+
+
+def member_sign_in(connection, data):
+    email = data.get("email", "")
+    password = data.get("password", "")
+    if not isinstance(email, str) or not isinstance(password, str):
+        raise ValueError("Enter your email and password.")
+    import hmac
+    import studio
+    row = connection.execute("SELECT key,salt,verifier FROM church_members WHERE lower(email)=? AND archived=0 AND verifier<>''",
+                             (email.strip().lower(),)).fetchone()
+    salt = row["salt"] if row else "00" * 16
+    valid = hmac.compare_digest(studio.hash_password(password[:128], salt), row["verifier"] if row else "x")
+    if not row or not valid:
+        raise PermissionError("That email and password don't match. You can also open the personal link the church sent you.")
+    return {"key": row["key"]}
+
+
+def update_profile(connection, member, data, clean):
+    name = clean(data, "name", 100, 2)
+    phone, email = _contact(connection, data, clean, member["id"])
+    if not phone and not email:
+        raise ValueError("Keep a phone number or an email so the church can reach you.")
+    if not email and member["verifier"]:
+        raise ValueError("Your email is how you sign in. Keep an email, or ask the office to remove your password.")
+    connection.execute("UPDATE church_members SET name=?,phone=?,email=?,birthday=? WHERE id=?",
+                       (name, phone, email, day(data.get("birthday"), "birthday"), member["id"]))
+    return {"ok": True}
+
+
+def set_member_password(connection, member, data, clean):
+    if not member["email"]:
+        raise ValueError("Add your email in My details first. You will sign in with it.")
+    salt, verifier = _member_password(data, clean)
+    connection.execute("UPDATE church_members SET salt=?,verifier=? WHERE id=?", (salt, verifier, member["id"]))
+    return {"ok": True}
+
+
+def member_groups(connection, member, data):
+    """Join or leave groups that are open to everyone."""
+    gid, join = data.get("group"), data.get("join")
+    if type(join) is not bool or gid not in {group["id"] for group in open_groups(connection)}:
+        raise ValueError("Choose one of the open groups.")
+    if join:
+        connection.execute("INSERT OR IGNORE INTO church_memberships VALUES (?,?,0)", (gid, member["id"]))
+    else:
+        row = connection.execute("SELECT leader FROM church_memberships WHERE group_id=? AND member_id=?", (gid, member["id"])).fetchone()
+        if row and row["leader"]:
+            raise ValueError("You lead this group. Ask the church office if you want to step down.")
+        connection.execute("DELETE FROM church_memberships WHERE group_id=? AND member_id=?", (gid, member["id"]))
+    return {"ok": True}
+
+
+def welcome(connection, data, audit):
+    row = connection.execute("SELECT name FROM church_members WHERE id=?", (identifier(data),)).fetchone()
+    if not row:
+        raise ValueError("Member not found.")
+    connection.execute("UPDATE church_members SET reviewed=1 WHERE id=?", (identifier(data),))
+    audit(connection, "Welcomed new registration", row["name"])
+    return {"ok": True}
 
 
 def rsvp(connection, member, data):
