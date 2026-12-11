@@ -16,7 +16,7 @@ async function churchApi(path,data){
  if(studioToken)headers.Authorization='Bearer '+studioToken;
  const response=await fetch('/api/church/admin/'+path,{method:data?'POST':'GET',headers,body:data?JSON.stringify(data):undefined});
  const result=await response.json();
- if(response.status===403){studioToken='';sessionStorage.removeItem('selah-studio');if(currentRoute==='office'){if(dialog.open)dialog.close();officeLogin()}}
+ if(response.status===401){portalForget();if(['office','team'].includes(currentRoute)){if(dialog.open)dialog.close();portalSignIn()}}
  if(!response.ok)throw Error(result.error||'Something went wrong. Please try again.');
  return result;
 }
@@ -36,25 +36,20 @@ async function churchSubmit(event,work){
 }
 
 /* ---------- sign in ---------- */
-function officeLogin(){
- main.innerHTML=`<div class="studio-login"><div class="studio-login-copy"><span class="eyebrow">${icon('users')} CHURCH OFFICE</span><h1>Church Office</h1><p>Plan group meetings, take attendance, post announcements and print church reports, all in one place.</p></div><form class="box grid-form" id="office-login"><h2>Sign in</h2>${field('Office password','<input name="password" type="password" autocomplete="current-password" maxlength="128" required>')}<p class="muted">Use the same password as Admin Studio.</p><div><button class="btn primary">Open Church Office</button></div><p class="meta" role="status" id="office-login-status"></p></form></div>`;
- const form=$('#office-login');
- form.onsubmit=async event=>{
-  event.preventDefault();const button=form.querySelector('button');button.disabled=true;
-  try{const result=await studioRequest('session',{mode:'login',password:form.elements.password.value});studioToken=result.token;sessionStorage.setItem('selah-studio',studioToken);renderOffice(...location.hash.slice(1).split('/').slice(1))}
-  catch(error){if(form.isConnected)$('#office-login-status').textContent=error.message}
-  finally{button.disabled=false}
- };
-}
+function officeLogin(){portalSignIn()}
 
 /* ---------- office shell ---------- */
 async function renderOffice(tab='today',id=''){
- if(!studioToken){officeLogin();return}
+ if(!studioToken){portalSignIn();return}
+ await portalWho();
+ if(!portalUser){portalSignIn();return}
+ const tabs=churchTabs.filter(t=>!(portalLeader()&&t[0]==='services'));
+ if(currentRoute!=='office')return;
  const detail=['meeting','group'].includes(tab);
- const active=detail?(tab==='meeting'?'meetings':'groups'):churchTabs.some(t=>t[0]===tab)?tab:'today';
+ const active=detail?(tab==='meeting'?'meetings':'groups'):tabs.some(t=>t[0]===tab)?tab:'today';
  const view={tab:detail?tab:active,id};office.view=view;
- main.innerHTML=`<section class="studio church"><header class="studio-header"><div><span class="eyebrow">${icon('users')} CHURCH ADMINISTRATION</span><h1>Church Office</h1><p class="muted">Groups, meetings, members and reports</p></div><div class="row wrap">${btn('Public announcements','announcements')}${action('Sign out','church-logout')}</div></header>
- <nav class="studio-tabs church-tabs" aria-label="Church office sections">${churchTabs.map(([key,label,glyph])=>`<a href="#office/${key}" ${key===active?'aria-current="page"':''}>${icon(glyph)}${label}</a>`).join('')}</nav><div id="church-body" class="stack" aria-live="polite"><p class="muted">Loading…</p></div></section>`;
+ main.innerHTML=`<section class="studio church">${portalBar('office')}<header class="studio-header"><div><span class="eyebrow">${icon('users')} ADMIN PORTAL</span><h1>Church Office</h1><p class="muted">${portalLeader()?'Your groups: meetings, members and attendance':'Groups, meetings, members and reports'}</p></div><div class="row wrap">${btn('Public announcements','announcements')}</div></header>
+ <nav class="studio-tabs church-tabs" aria-label="Church office sections">${tabs.map(([key,label,glyph])=>`<a href="#office/${key}" ${key===active?'aria-current="page"':''}>${icon(glyph)}${label}</a>`).join('')}</nav><div id="church-body" class="stack" aria-live="polite"><p class="muted">Loading…</p></div></section>`;
  await officeLoad(view);
 }
 async function officeLoad(view=office.view){
@@ -68,6 +63,8 @@ function officeDraw(){
  pages[view.tab](body,view.id);
 }
 const groupName=id=>office.data?.groups.find(g=>g.id===id)?.name||'Everyone';
+/* Names of a member's groups that this person can see (a group leader only sees their own groups). */
+const memberGroups=m=>m.groups.map(g=>office.data.groups.find(x=>x.id===g.id)?.name).filter(Boolean).join(', ');
 const memberName=id=>office.data?.members.find(m=>m.id===id)?.name||'';
 
 /* ---------- today ---------- */
@@ -78,8 +75,10 @@ function officeToday(body){
  const month=new Date().getMonth()+1;
  const birthdays=d.members.filter(m=>!m.archived&&m.birthday&&Number(m.birthday.slice(5,7))===month).sort((a,b)=>a.birthday.slice(8).localeCompare(b.birthday.slice(8)));
  const away=d.members.filter(m=>!m.archived&&m.away);
- const tiles=[['Schedule a meeting','church-meeting-new','calendar',''],['Take attendance','church-attendance-next','check','green'],['Post an announcement','church-news-new','bell','gold'],['Record a service','church-service-new','book','rose'],['Add a member','church-member-new','heart',''],['See this month’s report','church-go/reports','chart','green']];
- body.innerHTML=`<h2 class="church-greet">What would you like to do?</h2>
+ const fresh=d.members.filter(m=>!m.archived&&m.self_registered&&!m.reviewed);
+ const tiles=[['Schedule a meeting','church-meeting-new','calendar',''],['Take attendance','church-attendance-next','check','green'],['Post an announcement','church-news-new','bell','gold'],...(portalLeader()?[]:[['Record a service','church-service-new','book','rose']]),['Add a member','church-member-new','heart',''],['See this month’s report','church-go/reports','chart','green']];
+ body.innerHTML=`${fresh.length?`<section class="box stack church-new"><h2>${icon('heart')} New people joined online (${fresh.length})</h2><p class="muted">Say hello, check their groups, then mark them as welcomed.</p><ul class="church-plain">${fresh.map(m=>`<li><span><b>${esc(m.name)}</b><small class="meta"> ${esc(m.status)}${m.phone?' · '+esc(m.phone):''}${m.email?' · '+esc(m.email):''}${memberGroups(m)?' · '+esc(memberGroups(m)):''}</small></span><span class="row wrap">${action('Open','church-member-edit/'+m.id)}${action('Welcomed','church-welcome/'+m.id,'primary','check')}</span></li>`).join('')}</ul></section>`:''}
+ <h2 class="church-greet">What would you like to do?</h2>
  <div class="church-tiles">${tiles.map(([label,act,glyph,tone])=>`<button type="button" class="church-tile" data-act="${act}"><span class="tile ${tone}">${icon(glyph)}</span><b>${label}</b></button>`).join('')}</div>
  <div class="split">
   <section class="box stack"><h2>Coming up this week</h2>${soon.length?`<div class="church-list">${soon.map(meetingRow).join('')}</div>`:'<p class="muted">No meetings this week. Use “Schedule a meeting” to add one.</p>'}</section>
@@ -97,7 +96,7 @@ function meetingRow(m){
 /* ---------- groups ---------- */
 function officeGroups(body){
  const d=office.data;
- body.innerHTML=`<div class="row space wrap"><p class="muted">Each group has its own members, meetings and announcements.</p>${action('New group','church-group-new','primary','users')}</div>
+ body.innerHTML=`<div class="row space wrap"><p class="muted">Each group has its own members, meetings and announcements.</p>${portalLeader()?'':action('New group','church-group-new','primary','users')}</div>
  <div class="church-groups">${d.groups.map(g=>`<article class="box church-group"><a href="#office/group/${g.id}" class="church-group-link"><h3>${esc(g.name)}</h3><p class="muted">${esc(g.description)}</p></a><p class="meta">${g.size} member${g.size===1?'':'s'}${g.leaders?' · Led by '+esc(g.leaders):''}</p><p class="meta">${g.next?'Next: '+esc(churchDay(g.next)):'No meeting scheduled'}</p><div class="row wrap">${btn('Open','office/group/'+g.id,'secondary')}${action('Schedule','church-meeting-new/'+g.id,'secondary','calendar')}</div></article>`).join('')}</div>`;
 }
 function officeGroup(body,id){
@@ -107,17 +106,17 @@ function officeGroup(body,id){
  const meetings=d.meetings.filter(m=>m.group_id===id);
  const upcoming=meetings.filter(m=>+new Date(m.start)>Date.now()-3600000), past=meetings.filter(m=>+new Date(m.start)<=Date.now()-3600000).reverse();
  const news=d.announcements.filter(a=>a.group_id===id&&!a.expired);
- body.innerHTML=`<div class="row space wrap"><div>${link('All groups','office/groups')}<h2 class="church-h">${esc(g.name)}</h2><p class="muted">${esc(g.description)}</p></div><div class="row wrap">${action('Schedule a meeting','church-meeting-new/'+id,'primary','calendar')}${action('Post to this group','church-news-new/'+id,'secondary','bell')}${action('Edit group','church-group-edit/'+id)}</div></div>
+ body.innerHTML=`<div class="row space wrap"><div>${link('All groups','office/groups')}<h2 class="church-h">${esc(g.name)}</h2><p class="muted">${esc(g.description)}</p></div><div class="row wrap">${action('Schedule a meeting','church-meeting-new/'+id,'primary','calendar')}${action('Post to this group','church-news-new/'+id,'secondary','bell')}${portalLeader()?'':action('Edit group','church-group-edit/'+id)}</div></div>
  <div class="split">
   <section class="box stack"><div class="row space wrap"><h2>Members (${people.length})</h2>${action('Add people','church-group-add/'+id,'secondary','heart')}</div>${people.length?`<ul class="church-plain">${people.map(m=>{const leader=m.groups.find(x=>x.id===id).leader;return `<li><span><b>${esc(m.name)}</b>${leader?chip('Leader','good'):''}${m.away?chip('On a break','warn'):''}</span><span class="row">${action(leader?'Remove leader':'Make leader',`church-leader/${id}/${m.id}/${leader?0:1}`,'secondary small')}${action('Remove',`church-group-remove/${id}/${m.id}`,'secondary small')}</span></li>`}).join('')}</ul>`:'<p class="muted">No members yet. Use “Add people”.</p>'}</section>
   <section class="box stack"><h2>Upcoming meetings</h2>${upcoming.length?`<div class="church-list">${upcoming.slice(0,10).map(meetingRow).join('')}</div>`:'<p class="muted">Nothing scheduled.</p>'}<h2>Recent meetings</h2>${past.length?`<div class="church-list">${past.slice(0,8).map(meetingRow).join('')}</div>`:'<p class="muted">No past meetings yet.</p>'}</section>
  </div>
  <section class="box stack"><h2>Announcements for this group</h2>${news.length?news.map(newsCard).join(''):'<p class="muted">No current announcements for this group.</p>'}</section>
- <div>${action('Remove this group','church-group-archive/'+id,'secondary')}</div>`;
+ ${portalLeader()?'':`<div>${action('Remove this group','church-group-archive/'+id,'secondary')}</div>`}`;
 }
 function groupForm(g={}){
- modal(g.id?'Edit group':'New group',`<form class="grid-form">${field('Group name',`<input name="name" maxlength="60" required value="${esc(g.name||'')}" placeholder="e.g. Men’s Fellowship">`)}${field('What is this group for? (optional)',`<textarea name="description" maxlength="240">${esc(g.description||'')}</textarea>`)}<div><button class="btn primary">Save group</button></div></form>`,e=>churchSubmit(e,async data=>{
-  const result=await churchApi('group',{...data,id:g.id||''});dialog.close();toast('Group saved.');
+ modal(g.id?'Edit group':'New group',`<form class="grid-form">${field('Group name',`<input name="name" maxlength="60" required value="${esc(g.name||'')}" placeholder="e.g. Men’s Fellowship">`)}${field('What is this group for? (optional)',`<textarea name="description" maxlength="240">${esc(g.description||'')}</textarea>`)}<label class="church-check member-pick"><input type="checkbox" name="open" ${g.id?(g.open?'checked':''):'checked'}><span>Members can join this group themselves<small>From their own member page. Untick for groups the church appoints, like Elders.</small></span></label><div><button class="btn primary">Save group</button></div></form>`,e=>churchSubmit(e,async(data,form)=>{
+  const result=await churchApi('group',{...data,open:form.elements.open.checked,id:g.id||''});dialog.close();toast('Group saved.');
   if(g.id)officeLoad();else location.hash='office/group/'+result.id;
  }));
 }
@@ -249,7 +248,7 @@ function officeMembers(body){
  const d=office.data, q=office.memberQuery.toLowerCase();
  const list=d.members.filter(m=>(!q||(m.name+' '+m.phone+' '+m.email).toLowerCase().includes(q))&&(!office.memberGroup||m.groups.some(g=>g.id===office.memberGroup)));
  const active=list.filter(m=>!m.archived), archived=list.filter(m=>m.archived);
- const row=m=>[`<b>${esc(m.name)}</b>${m.away?' '+chip('On a break','warn'):''}`,esc(m.status),esc(m.groups.map(g=>groupName(g.id)).join(', ')||'—'),esc(m.phone||'—'),`<div class="row">${action('Edit','church-member-edit/'+m.id,'secondary small')}${m.archived?action('Restore','church-member-restore/'+m.id,'secondary small'):action('Personal link','church-member-link/'+m.id,'secondary small')}</div>`];
+ const row=m=>[`<b>${esc(m.name)}</b>${m.away?' '+chip('On a break','warn'):''}`,esc(m.status),esc(memberGroups(m)||'—'),esc(m.phone||'—'),`<div class="row">${action('Edit','church-member-edit/'+m.id,'secondary small')}${m.archived?action('Restore','church-member-restore/'+m.id,'secondary small'):action('Personal link','church-member-link/'+m.id,'secondary small')}</div>`];
  body.innerHTML=`<div class="row space wrap"><div class="row wrap"><input id="church-msearch" type="search" placeholder="Find a member…" value="${esc(office.memberQuery)}" aria-label="Find a member"><select id="church-mgroup" aria-label="Group"><option value="">All groups</option>${d.groups.map(g=>`<option value="${g.id}" ${office.memberGroup===g.id?'selected':''}>${esc(g.name)}</option>`).join('')}</select></div><div class="row wrap">${action('Download list','church-members-csv','secondary','download')}${action('Add a member','church-member-new','primary','heart')}</div></div>
  <section class="box">${active.length?studioTable(['Name','Status','Groups','Phone',''],active.map(row)):'<p class="muted">No members yet. Start with “Add a member”.</p>'}</section>
  ${archived.length?`<details class="box"><summary>Archived members (${archived.length})</summary>${studioTable(['Name','Status','Groups','Phone',''],archived.map(row))}</details>`:''}`;
@@ -271,7 +270,7 @@ function memberForm(m={groups:[]},group=''){
    ${field('Private notes',`<textarea name="notes" maxlength="2000">${esc(m.notes||'')}</textarea>`)}
    ${m.id?field('On a break from invitations until',`<input name="pause" type="date" value="${pauseDay}" min="${churchToday()}">`)+'<p class="muted">Members usually set this themselves from their personal link. Leave it empty for no break.</p>':''}
   </div></details>
-  <div class="row wrap"><button class="btn primary">Save member</button>${m.id&&!m.archived?action('Archive member','church-member-archive/'+m.id,'secondary'):''}</div></form>`,e=>churchSubmit(e,async(data,form)=>{
+  <div class="row wrap"><button class="btn primary">Save member</button>${m.id&&!m.archived&&!portalLeader()?action('Archive member','church-member-archive/'+m.id,'secondary'):''}</div></form>`,e=>churchSubmit(e,async(data,form)=>{
   data.groups=[...form.querySelectorAll('[name=groups]:checked')].map(x=>x.value);
   data.leads=[...form.querySelectorAll('[name=leads]:checked')].map(x=>x.value).filter(x=>data.groups.includes(x));
   const result=await churchApi('member',{...data,id:m.id||''});
@@ -287,7 +286,7 @@ function personalLink(id,fresh=false){
 }
 function membersCsv(){
  const d=office.data;
- churchCsv('church-members.csv',[['Name','Status','Phone','Email','Birthday','Joined','Groups','On a break until'],...d.members.filter(m=>!m.archived).map(m=>[m.name,m.status,m.phone,m.email,m.birthday,m.joined,m.groups.map(g=>groupName(g.id)).join('; '),m.away?m.paused_until.slice(0,10):''])]);
+ churchCsv('church-members.csv',[['Name','Status','Phone','Email','Birthday','Joined','Groups','On a break until'],...d.members.filter(m=>!m.archived).map(m=>[m.name,m.status,m.phone,m.email,m.birthday,m.joined,memberGroups(m).replace(/, /g,'; '),m.away?m.paused_until.slice(0,10):''])]);
 }
 function churchCsv(name,rows){
  const cell=v=>{let s=String(v??'');if(/^[=+\-@]/.test(s))s="'"+s;return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
@@ -308,7 +307,7 @@ function newsForm(a={},group=''){
  modal(a.id?'Edit announcement':'Post an announcement',`<form class="grid-form">
   ${field('Headline',`<input name="title" maxlength="120" required value="${esc(a.title||'')}" placeholder="e.g. Christmas Carol Service">`)}
   ${field('Message',`<textarea name="body" maxlength="4000" required>${esc(a.body||'')}</textarea>`)}
-  ${field('Who should see it?',`<select name="group"><option value="">Everyone (public)</option>${d.groups.map(g=>`<option value="${g.id}" ${g.id===(a.group_id||group)?'selected':''}>${esc(g.name)} only</option>`).join('')}</select>`)}
+  ${field('Who should see it?',`<select name="group">${portalLeader()?'':'<option value="">Everyone (public)</option>'}${d.groups.map(g=>`<option value="${g.id}" ${g.id===(a.group_id||group)?'selected':''}>${esc(g.name)} only</option>`).join('')}</select>`)}
   <div class="church-two">${field('Show until (optional)',`<input name="expires" type="date" value="${esc(a.expires||'')}">`)}<label class="church-check pin"><input type="checkbox" name="pinned" ${a.pinned?'checked':''}><span>Pin to the top</span></label></div>
   <div><button class="btn primary">${a.id?'Save':'Post announcement'}</button></div></form>`,e=>churchSubmit(e,async data=>{
   data.pinned=data.pinned==='on';
@@ -374,6 +373,7 @@ async function officeReports(body){
  office.report=r;
  const held=r.groups.reduce((t,g)=>t+g.recorded,0), groupAttendance=r.groups.reduce((t,g)=>t+g.attendance,0), st=r.service_totals;
  const kpis=[['Group meetings',held,'calendar'],['Group attendance',groupAttendance,'users'],['Average service attendance',st.average,'home'],['First-timers',st.first_timers,'heart'],['Souls saved',st.converts,'sparkle'],['Total giving',churchMoney(st.offering+st.tithe+st.other_giving),'chart']];
+ if(portalLeader())kpis.splice(2);
  region.innerHTML=`<header class="church-report-head"><h2>Church report</h2><p class="muted">${esc(churchDate(r.from))} to ${esc(churchDate(r.to))}</p></header>
  <div class="studio-kpis church-kpis">${kpis.map(([l,v,g])=>`<div class="box studio-kpi"><span class="tile">${icon(g)}</span><span>${l}</span><strong>${typeof v==='number'?v.toLocaleString():v}</strong></div>`).join('')}</div>
  <section class="box stack"><h2>Group meetings and attendance</h2>${studioTable(['Group','Members','Meetings','Total attendance','Average','Members present','Visitors','Cancelled'],r.groups.map(g=>[`<b>${esc(g.name)}</b>`,g.members,g.recorded+(g.held>g.recorded?` <small class="meta">(${g.held-g.recorded} not recorded)</small>`:''),g.attendance,g.average,g.rate===null?'—':g.rate+'%',g.guests,g.cancelled]))}</section>
@@ -381,7 +381,7 @@ async function officeReports(body){
   <section class="box stack"><h2>Membership</h2><ul class="church-plain"><li><span>Active members</span><b>${r.membership.active}</b></li>${Object.entries(r.membership.status).map(([k,v])=>`<li><span>${esc(k)}</span><b>${v}</b></li>`).join('')}<li><span>Joined in this period</span><b>${r.membership.joined}</b></li><li><span>New converts added</span><b>${r.membership.new_converts}</b></li><li><span>Visitors added</span><b>${r.membership.visitors}</b></li><li><span>On a break today</span><b>${r.membership.on_break}</b></li><li><span>Announcements posted</span><b>${r.announcements}</b></li></ul></section>
   <section class="box stack"><h2>Needs a caring call</h2><p class="muted">Missed the last three meetings of their group.</p>${r.follow_up.length?`<ul class="church-plain">${r.follow_up.map(p=>`<li><span><b>${esc(p.name)}</b><small class="meta"> ${esc(p.groups.join(', '))}</small></span><span>${p.phone?`<a class="text-link" href="tel:${esc(p.phone)}">${esc(p.phone)}</a>`:''}</span></li>`).join('')}</ul>`:'<p class="muted">Nobody to follow up right now.</p>'}</section>
  </div>
- <section class="box stack"><h2>Services</h2>${r.services.length?studioTable(['Date','Service','Men','Women','Children','Total','First-timers','Saved','Offering','Tithe','Other'],[...r.services.map(s=>[esc(churchDate(s.day)),esc(s.kind),s.men,s.women,s.children,`<b>${s.total}</b>`,s.first_timers,s.converts,churchMoney(s.offering),churchMoney(s.tithe),churchMoney(s.other_giving)]),['<b>Total</b>','',st.men,st.women,st.children,`<b>${st.total}</b>`,st.first_timers,st.converts,`<b>${churchMoney(st.offering)}</b>`,`<b>${churchMoney(st.tithe)}</b>`,`<b>${churchMoney(st.other_giving)}</b>`]]):'<p class="muted">No services recorded in this period.</p>'}</section>
+ ${portalLeader()?'':'<section class="box stack"><h2>Services</h2>'}${portalLeader()?'':r.services.length?studioTable(['Date','Service','Men','Women','Children','Total','First-timers','Saved','Offering','Tithe','Other'],[...r.services.map(s=>[esc(churchDate(s.day)),esc(s.kind),s.men,s.women,s.children,`<b>${s.total}</b>`,s.first_timers,s.converts,churchMoney(s.offering),churchMoney(s.tithe),churchMoney(s.other_giving)]),['<b>Total</b>','',st.men,st.women,st.children,`<b>${st.total}</b>`,st.first_timers,st.converts,`<b>${churchMoney(st.offering)}</b>`,`<b>${churchMoney(st.tithe)}</b>`,`<b>${churchMoney(st.other_giving)}</b>`]]):'<p class="muted">No services recorded in this period.</p>'}</section>
  <section class="box stack"><h2>Birthdays in this period</h2>${r.birthdays.length?`<ul class="church-plain">${r.birthdays.map(b=>`<li><b>${esc(b.name)}</b><span>${esc(churchDate(b.day))}</span></li>`).join('')}</ul>`:'<p class="muted">None recorded.</p>'}</section>`;
 }
 function reportCsv(){
@@ -393,10 +393,10 @@ function reportCsv(){
 /* ---------- member page ---------- */
 async function memberPage(key){
  if(key){put('member-key',key);history.replaceState(null,'','#me');}
- if(!local('member-key','')){main.innerHTML=title('My invitations','Open the personal link the church office sent you to see your meeting invitations here.')+btn('Announcements','announcements');return}
+ if(!local('member-key','')){main.innerHTML=`<div class="stack"><div class="page-title"><span class="eyebrow">${icon('users')} MY CHURCH</span><h1>My Church</h1><p>Your invitations, groups, attendance and details in one place.</p></div>${memberWelcomeChoices()}</div>`;return}
  main.innerHTML='<p class="muted">Loading…</p>';
  let d;
- try{d=await memberApi('me')}catch(error){main.innerHTML=title('My invitations',esc(error.message))+`<div class="row">${btn('Announcements','announcements')}${action('Forget this link','church-forget')}</div>`;return}
+ try{d=await memberApi('me')}catch(error){main.innerHTML=title('My Church',esc(error.message))+`<div class="row">${btn('Member sign in','signin','primary')}${action('Sign out on this device','church-forget')}</div>`;return}
  if(currentRoute!=='me')return;
  const me=d.member, first=me.name.split(' ')[0];
  const breakBox=me.away?`<section class="church-break on"><div><h2>You’re taking a break</h2><p>Until <b>${esc(churchWhen(me.paused_until))}</b>. You won’t be invited to meetings, and leaders can’t see your phone or email during this time.${me.pause_note?' Your note: “'+esc(me.pause_note)+'”':''}</p></div>${action('End my break now','church-break-end','primary')}</section>`
@@ -407,7 +407,9 @@ async function memberPage(key){
   ${m.cancelled?'':m.away?'<p class="muted">You’re on a break for this meeting.</p>':`<div class="church-rsvp" role="group" aria-label="Can you come?"><span>Can you come?</span>${[['yes','Yes, I’ll be there'],['maybe','Maybe'],['no','Can’t make it']].map(([k,l])=>`<button type="button" class="btn ${m.rsvp===k?'primary':'secondary'}" aria-pressed="${m.rsvp===k}" data-act="church-rsvp/${m.id}/${k}">${l}</button>`).join('')}${action('Add to calendar','church-my-ics/'+m.id,'secondary small','calendar')}</div>`}</article>`).join(''):'<p class="empty">No upcoming meetings right now.</p>'}</section>
  ${me.away?'':breakBox}
  <section class="stack"><h2>Announcements</h2>${d.announcements.length?d.announcements.map(a=>newsCard(a)).join(''):'<p class="empty">No announcements right now.</p>'}</section>
- <p class="meta">This page is personal to you. ${action('Forget this link on this device','church-forget','secondary small')}</p></div>`;
+ ${memberExtras(d)}
+ <p class="meta">This page is personal to you. ${action('Sign out on this device','church-forget','secondary small')}</p></div>`;
+ memberExtrasWire();
  office.member=d;
  const form=$('#church-break');
  if(form){
@@ -423,7 +425,7 @@ async function memberPage(key){
 async function churchAction(command,id,detail,tag,button){
  const d=office.data;
  try{
-  if(command==='church-logout'){try{await studioRequest('logout',{})}catch{}studioToken='';sessionStorage.removeItem('selah-studio');officeLogin();return}
+  if(command==='church-logout'){try{await studioRequest('logout',{})}catch{}portalForget();portalSignIn();return}
   if(command==='church-go'){location.hash='office/'+id;return}
   if(command==='church-meeting-new'){meetingForm({},id);return}
   if(command==='church-meeting-edit'){meetingForm(office.meeting);return}
@@ -467,7 +469,8 @@ async function churchAction(command,id,detail,tag,button){
   if(command==='church-rsvp'){button.disabled=true;await memberApi('me/rsvp',{meeting:id,answer:detail});toast(detail==='yes'?'Thank you! See you there.':detail==='no'?'Thanks for letting us know.':'Thanks. Let us know when you’re sure.');memberPage();return}
   if(command==='church-my-ics'){const m=office.member?.invites.find(x=>x.id===id);if(m)churchIcs(m);return}
   if(command==='church-break-end'){await memberApi('me/pause',{until:''});toast('Welcome back! Your break has ended.');memberPage();return}
-  if(command==='church-forget'){localStorage.removeItem('selah-member-key');toast('This device no longer remembers your personal link.');location.hash='announcements';side();return}
+  if(command==='church-welcome'){button.disabled=true;await churchApi('member-welcome',{id});toast('Marked as welcomed.');officeLoad();return}
+  if(command==='church-forget'){localStorage.removeItem('selah-member-key');toast('You are signed out on this device.');location.hash='me';side();return}
  }catch(error){toast(error.message);if(button)button.disabled=false}
 }
 function confirmInline(button,label){

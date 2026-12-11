@@ -13,15 +13,16 @@ async function studioRequest(path,data){
  const response=await fetch('/api/studio/'+path,{method:data?'POST':'GET',headers,body:data?JSON.stringify(data):undefined});
  const result=await response.json();
  if(!response.ok){
-  if(response.status===403&&path!=='session'){
-   studioToken='';sessionStorage.removeItem('selah-studio');
-   if(currentRoute==='admin'){if(dialog.open)dialog.close();studioLogin()}
+  if(response.status===401&&path!=='session'){
+   portalForget();
+   if(['admin','team','office'].includes(currentRoute)){if(dialog.open)dialog.close();portalSignIn()}
   }
   throw Error(result.error||'Admin Studio could not complete that request.');
  }
  return result;
 }
 function studioLogin(code=''){
+ if(!code){portalSignIn();return}
  main.innerHTML=`<div class="studio-login"><div class="studio-login-copy"><span class="eyebrow">SELAH ADMINISTRATION</span><h1>Admin Studio</h1><p>Manage the library, community, and contributor relationships from one place.</p></div><form class="box grid-form" id="studio-login"><h2>${code?'Set your owner password':'Owner sign-in'}</h2>${field('Owner password',`<input name="password" type="password" ${code?'minlength="14" autocomplete="new-password"':'autocomplete="current-password"'} maxlength="128" required>`)}${code?'<p class="muted">Use at least 14 characters. The setup link can be used once.</p>':''}<div><button class="btn primary">${code?'Set password and sign in':'Open Admin Studio'}</button></div><p class="meta" role="status" id="studio-login-status"></p></form></div>`;
  const form=$('#studio-login');
  form.onsubmit=async event=>{
@@ -29,7 +30,7 @@ function studioLogin(code=''){
   const button=form.querySelector('button');button.disabled=true;
   try{
    const result=await studioRequest('session',{mode:code?'setup':'login',code,password:form.elements.password.value});
-   studioToken=result.token;sessionStorage.setItem('selah-studio',studioToken);
+   portalRemember(result);
    if(code){location.replace('#admin');return}
    renderStudio();
   }catch(error){if(form.isConnected)$('#studio-login-status').textContent=error.message}
@@ -41,11 +42,14 @@ function studioSetup(code){
  studioLogin(code);
 }
 async function renderStudio(section='overview'){
- if(!studioToken){studioLogin();return}
+ if(!studioToken){portalSignIn();return}
+ await portalWho();
+ if(!portalUser){portalSignIn();return}
+ if(!portalAdmin()){location.replace('#office');return}
  if(!studioTabs.some(tab=>tab[0]===section))section='overview';
  const view={section,query:'',filter:'All',data:null};
  studioView=view;
- main.innerHTML=`<section class="studio"><header class="studio-header"><div><span class="eyebrow">${icon('sparkle')} SELAH ADMINISTRATION</span><h1>Admin Studio</h1><p class="muted">Library, community, and relationships</p></div><div class="row wrap">${btn('View library','library')}${action('Sign out','studio-logout')}</div></header>
+ main.innerHTML=`<section class="studio">${portalBar('admin')}<header class="studio-header"><div><span class="eyebrow">${icon('sparkle')} ADMIN PORTAL</span><h1>Website & Library</h1><p class="muted">Library, community, and relationships</p></div><div class="row wrap">${btn('View library','library')}</div></header>
  <nav class="studio-tabs" aria-label="Admin sections">${studioTabs.map(([id,label,glyph])=>`<a href="#admin/${id}" ${id===section?'aria-current="page"':''}>${icon(glyph)}${label}</a>`).join('')}</nav><div id="studio-body" class="stack" aria-live="polite"><p class="muted">Loading…</p></div></section>`;
  await loadStudio(view);
 }
@@ -237,7 +241,7 @@ function studioAction(command,id,detail,tag,button){
  const view=studioView;
  if(command==='studio-logout'){
   studioRequest('logout',{}).catch(()=>{}).finally(()=>{
-   studioToken='';sessionStorage.removeItem('selah-studio');location.hash='admin';studioLogin();
+   portalForget();location.hash='admin';portalSignIn();
   });
   return;
  }

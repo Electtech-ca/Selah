@@ -17,6 +17,32 @@ Open http://localhost:3000/. On Windows, activate the environment with `.venv\Sc
 
 Set a private `SELAH_REVIEW_KEY` before starting the server if you need access to the reviewer workspace. See [Admin Studio](#admin-studio) for one-time owner setup. The server listens on port 3000 by default. `PORT` overrides the port. `SELAH_DATA` overrides the data directory. Keep the same data directory across restarts to retain rooms, submissions, contacts, and discussions.
 
+## Admin Portal
+
+The Admin Portal (`/#office`, "Admin Portal" in the side menu) is one sign-in for everyone who helps run the church. A bar at the top links the Church Office, Website & Library (`/#admin`) and Team (`/#team`).
+
+| Role | Signs in with | Can use |
+| --- | --- | --- |
+| Owner | No email, just the owner password (or `SELAH_ADMIN_KEY`) | Everything |
+| Church admin | Email and password | Everything: all groups, members, services and giving, reports, the website and library, and the team |
+| Group leader | Email and password | Only their own groups: members, meetings, attendance, group announcements and group reports. No services, giving, website or team |
+
+To add someone, open **Team**, press **Invite someone**, enter their name and email, pick a role and (for a group leader) tick their groups. Selah makes a private invitation link (`/#join/<code>`) that you send by WhatsApp, email or copy and paste. They open it, choose a password of at least 10 characters, and they are signed in. The link works once, for 7 days. If someone forgets their password, press **New sign-in link**. **Remove access** signs them out at once. Changing someone's role or groups also signs them out, so their next sign-in uses the new access.
+
+Group leader limits are enforced by the server, not only hidden in the screens. Sessions last eight hours and end when the server restarts.
+
+## Database: SQLite or PostgreSQL
+
+Selah uses SQLite by default, stored in the data directory, with no setup. For a larger church or a hosted deployment, use PostgreSQL:
+
+```sh
+python -m pip install "psycopg[binary]"
+export DATABASE_URL=postgresql://selah:your-password@localhost:5432/selah
+python server.py
+```
+
+Create the empty `selah` database first (for example `createdb selah`). Selah creates its tables on first start. Uploaded library media files still live in the data directory (`SELAH_DATA`), so keep that directory across restarts. Moving existing data from SQLite to PostgreSQL is not automatic: start PostgreSQL with a fresh database.
+
 ## GitHub repository
 
 The project is a Python application with a JavaScript frontend. Commit the contents of the extracted `Selah` folder, including the README and `.gitignore`. Use a Python-capable host if you later deploy the app. GitHub Pages can serve static files only.
@@ -64,11 +90,13 @@ The prayer sound mixer appears in Meditation and the Prayer Room. It includes so
 
 ## Church Office
 
-Open `/#office` and sign in with the Admin Studio owner password (or `SELAH_ADMIN_KEY`). The Today screen offers one-tap shortcuts for the most common jobs.
+Open `/#office` and sign in to the [Admin Portal](#admin-portal). The Today screen offers one-tap shortcuts for the most common jobs.
 
 - **Groups.** Choir, Youth Group, Elders, Women's Fellowship, Ministers, New Converts and Workers in Training are created on first start. Add, rename or remove groups, add people, and mark group leaders.
 - **Meetings and planning.** Schedule a meeting once or on a repeating pattern (weekly, every two weeks or monthly). Each meeting has a plan or agenda, a to-do list with owners, cancel and restore, and calendar export.
 - **Invitations.** Everyone in a group is invited automatically. Each member has a private personal link (`/#me/<link>`) where they can answer yes, maybe or no and add the meeting to their calendar. The office can send a ready-made invitation by WhatsApp, text message, email or copy and paste. A personal link can be replaced if it is shared by mistake.
+- **Members join online.** Anyone can open **Join our church** (`/#register`), enter their name, a phone number or email, whether they are a member, visitor or new convert, and the groups they want. They can add a password. They land on **My Church** (`/#me`), and the office sees them under "New people joined online" on the Today screen until someone marks them as welcomed. Registrations and member sign-ins are limited to 20 per address every ten minutes.
+- **My Church, the member app.** On `/#me`, members reply to invitations, take a break, read their groups' announcements, join or leave open groups, see their attendance, update their phone, email and birthday, and set a password. With a password they use **Member sign in** (`/#signin`) on any device. The office decides which groups members can join themselves (Elders and Ministers are closed by default).
 - **Taking a break.** From their personal link, a member can block invitations to themselves for one week, two weeks, one month, three months or until a chosen date, with an optional note for leaders. During the break they are not invited, cannot be sent an invite, and their phone and email are hidden from meeting lists. The break ends by itself, or the member can end it early.
 - **Attendance.** Tick who came (or press Everyone present), add the number of visitors, and keep meeting notes or minutes.
 - **Members.** A simple directory with status (member, visitor, new convert), groups, birthday and private notes, plus archiving and a spreadsheet download.
@@ -76,4 +104,4 @@ Open `/#office` and sign in with the Admin Studio owner password (or `SELAH_ADMI
 - **Service records.** Record each service with attendance for men, women and children, first-timers, souls saved, offering, tithes and other giving.
 - **Reports.** Choose this month, last month, this quarter, this year or your own dates to see group meeting attendance, membership, service totals and giving, members who missed their group's last three meetings, and birthdays. Print the report or download it as a spreadsheet (CSV).
 
-All church office data is stored in the same SQLite database, and every change appears in the Admin Studio activity log. Personal links work like a shared secret: anyone with the link can see that member's invitations, so share them privately.
+All church office data is stored in the same database as the rest of Selah, and every change appears in the activity log with the name of the person who made it. Personal links work like a shared secret: anyone with the link can see that member's invitations, so share them privately.
